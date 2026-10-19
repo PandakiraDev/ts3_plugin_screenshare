@@ -23,6 +23,7 @@ const scriptDir = dirname(fileURLToPath(import.meta.url))
 // instalatora dokładnie to, co akurat tam leży.
 const COMPANION_DLL = join(scriptDir, '..', 'build', 'ts3_screenshare.dll')
 const PLUGIN_DLL = join(scriptDir, '..', '..', 'plugin', 'build', 'ts3_screenshare.dll')
+const PLUGIN_VERSION_TS = join(scriptDir, '..', 'src', 'shared', 'pluginVersion.ts')
 
 function run(command, args, options = {}) {
   // shell: true jest konieczne na Windows — npm, npx i gh to pliki .cmd,
@@ -67,7 +68,57 @@ function checkPluginDll() {
   )
 }
 
+/**
+ * Czy DLL, ktory wlasnie pojedzie w instalatorze, zglasza te wersje, ktorej
+ * aplikacja oczekuje.
+ *
+ * To sprawdzenie PRZERYWA wydanie, w odroznieniu od porownania bajtowego
+ * wyzej, i jest od niego mocniejsze z dwoch powodow.
+ *
+ * Pierwszy: mierzy TO, CO NAS INTERESUJE, a nie wskaznik zastepczy. Dwa pliki
+ * moga sie roznic z niewinnych powodow (inny kompilator, inna data wbudowana
+ * w PE), a moga byc identyczne i oba stare.
+ *
+ * Drugi, i to on zdecydowal: od 0.2.0 aplikacja OSTRZEGA uzytkownika, gdy
+ * wtyczka jest starsza niz EXPECTED_PLUGIN_VERSION. Wydanie wiozace stary DLL
+ * ostrzegaloby wiec wszystkich o rzeczy, ktora samo przywozi — i to jest
+ * awaria, ktorej nie wolno zostawic na ostrzezeniu w dlugim logu budowania.
+ *
+ * Wersja jest w pliku .dll jako zwykly napis (literal z
+ * SCREENSHARE_PLUGIN_VERSION), wiec szukamy jej w bajtach. Przy zgodnej
+ * wersji "swiadomie stara kopia", o ktora martwi sie komentarz wyzej, nadal
+ * przechodzi — bo wtyczka, ktora sie nie zmienila, ma wlasciwa wersje.
+ */
+function checkPluginDllVersion() {
+  const zrodlo = readFileSync(PLUGIN_VERSION_TS, 'utf8')
+  const dopasowanie = zrodlo.match(/EXPECTED_PLUGIN_VERSION\s*=\s*'([^']+)'/)
+  if (!dopasowanie) {
+    console.error(
+      `Nie znalazlem EXPECTED_PLUGIN_VERSION w ${PLUGIN_VERSION_TS}.\n` +
+        'Straznik wersji wtyczki nie ma z czym porownac — popraw to zanim wydasz.'
+    )
+    process.exit(1)
+  }
+  const oczekiwana = dopasowanie[1]
+
+  const bajty = readFileSync(COMPANION_DLL)
+  if (bajty.includes(Buffer.from(oczekiwana, 'utf8'))) return
+
+  console.error(
+    `\nDLL wtyczki w instalatorze NIE zglasza wersji ${oczekiwana}.\n` +
+      `  plik:      ${COMPANION_DLL}\n` +
+      `  oczekiwana: ${oczekiwana} (z src/shared/pluginVersion.ts)\n\n` +
+      'Aplikacja od 0.2.0 ostrzega uzytkownika o starej wtyczce, wiec takie wydanie\n' +
+      'ostrzegaloby wszystkich o rzeczy, ktora samo przywozi.\n\n' +
+      'Napraw tak:\n' +
+      '  1) plugin/build.bat\n' +
+      '  2) copy plugin\\build\\ts3_screenshare.dll companion-app\\build\\ts3_screenshare.dll'
+  )
+  process.exit(1)
+}
+
 checkPluginDll()
+checkPluginDllVersion()
 
 let token = ''
 try {
