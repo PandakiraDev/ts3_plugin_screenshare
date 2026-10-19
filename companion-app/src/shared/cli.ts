@@ -51,6 +51,18 @@ export interface LaunchOptions {
    * zastępnik ("Użytkownik 3") — i zrobi to spójnie dla wszystkich w pokoju.
    */
   displayName: string | null
+  /**
+   * Wersja wtyczki TS3, która nas uruchomiła. `null` znaczy, że nie przekazała
+   * jej wcale — i to NIE jest brak danych, a odpowiedź: wtyczka sprzed 0.2.0
+   * liczyła pokój z kanału, NA KTÓRYM kliknięto menu, a nie z tego, w którym
+   * użytkownik siedzi. Stąd dwie osoby z jednego kanału głosowego potrafiły
+   * wylądować w dwóch różnych lobby.
+   *
+   * Instalator aplikacji nie niesie wtyczki, a autoaktualizator jej nie dowozi
+   * — podmienia ją człowiek ręcznie. Dlatego aplikacja musi umieć powiedzieć,
+   * że rozmawia ze starą wtyczką; patrz `@shared/pluginVersion`.
+   */
+  pluginVersion: string | null
 }
 
 export type LaunchParseResult =
@@ -122,6 +134,9 @@ export function parseLaunchArgs(argv: string[]): LaunchParseResult {
 
   // Bez danych z TS3 nie ma do czego dołączać — działamy jak w kroku 1.
   const displayName = flags.get('nick')?.trim() || null
+  // Puste traktujemy jak brak: wtyczka, która przekazuje pustą wersję, nie
+  // powiedziała nic więcej niż ta, która milczy.
+  const pluginVersion = flags.get('plugin-version')?.trim() || null
 
   if (!ts3Server && !channel) {
     return {
@@ -132,7 +147,8 @@ export function parseLaunchArgs(argv: string[]): LaunchParseResult {
         ts3ServerAddress: null,
         channelId: null,
         signalingUrl,
-        displayName
+        displayName,
+        pluginVersion
       }
     }
   }
@@ -151,7 +167,8 @@ export function parseLaunchArgs(argv: string[]): LaunchParseResult {
         ts3ServerAddress: ts3Server,
         channelId: channel,
         signalingUrl,
-        displayName
+        displayName,
+        pluginVersion
       }
     }
   } catch (err: unknown) {

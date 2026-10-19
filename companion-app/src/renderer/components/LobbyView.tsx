@@ -34,6 +34,7 @@ import { useDiagnosticsReporter } from '../hooks/useDiagnosticsReporter'
 import { useLobbyLog } from '../hooks/useLobbyLog'
 import { useReorderAnimation } from '../hooks/useReorderAnimation'
 import { shortRoomFingerprint } from '@shared/diagnostics'
+import { pluginVersionNote } from '@shared/pluginVersion'
 import {
   applyTileOrder,
   effectiveOrder,
@@ -363,9 +364,15 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
    * serwerze jest identyczny, więc „jedna osoba ma domenę, druga IP" tu nie
    * zachodzi. Jedyne wejście, które realnie różni się między osobami z tego
    * samego serwera, to numer kanału — a wtyczka bierze kanał, NA KTÓRYM
-   * KLIKNIĘTO menu (`selectedItemID`), niekoniecznie ten, w którym się siedzi.
-   * Dwie osoby z jednego kanału mogą więc trafić do dwóch różnych pokoi i to
-   * jest pierwsza rzecz do sprawdzenia, gdy odciski się różnią.
+   * kanału, w którym użytkownik SIEDZI — od wtyczki 0.2.0, która czyta go przez
+   * `getChannelOfClient`. Wcześniej brała kanał, NA KTÓRYM kliknięto menu
+   * (`selectedItemID`), i dlatego dwie osoby z jednego kanału głosowego
+   * potrafiły wylądować w dwóch różnych lobby.
+   *
+   * Stara wtyczka dalej krąży u ludzi, bo instalator jej nie niesie, a
+   * autoaktualizator nie dowozi — dlatego obok odcisku stoi nota o jej wersji
+   * (`pluginVersionNote`). Gdy odciski się różnią, to jest pierwsza rzecz do
+   * sprawdzenia.
    */
   // Trzy człony warunku zawężają typy pól z `string | null` do `string`; nie
   // obsługują przypadku z czasu działania, bo w trybie lobby `parseLaunchArgs`
@@ -376,10 +383,11 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
           short: shortRoomFingerprint(options.roomId),
           derivedFrom:
             `Pokój wyliczony z:\n` +
-            `• kanał ${options.channelId} — ten, na którym kliknięto ` +
-            `„Udostępnij ekran", niekoniecznie ten, w którym siedzisz\n` +
+            `• kanał ${options.channelId} — ten, w którym siedzisz\n` +
             `• serwer ${options.ts3ServerAddress} — u wszystkich ` +
-            `na tym serwerze identyczny`
+            `na tym serwerze identyczny\n` +
+            `• wtyczka TS3 ${options.pluginVersion ?? 'bez podanej wersji'}`,
+          pluginNote: pluginVersionNote(options.pluginVersion)
         }
       : null
 

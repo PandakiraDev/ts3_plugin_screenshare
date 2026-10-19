@@ -73,7 +73,21 @@ static char* pluginID = NULL;
 #define COMPANION_RELATIVE "ts3-screenshare\\TS3 Screen Share.exe"
 
 PLUGINS_EXPORTDLL const char* ts3plugin_name() { return "TS3 Screen Share"; }
-PLUGINS_EXPORTDLL const char* ts3plugin_version() { return "0.1.0"; }
+/*
+ * 0.2.0 lamie zachowanie: pokoj liczy sie teraz z kanalu, w ktorym
+ * uzytkownik SIEDZI, a nie z tego, na ktorym kliknal menu. Numer jedzie
+ * w linii polecen do aplikacji (--plugin-version), bo instalator aplikacji
+ * nie niesie tej biblioteki, a autoaktualizator jej nie dowozi — podmienia
+ * ja czlowiek recznie. Bez tego numeru aplikacja nie ma jak powiedziec, ze
+ * rozmawia ze stara wtyczka, a wtedy dwie osoby z jednego kanalu glosowego
+ * dalej potrafia wyladowac w dwoch roznych lobby i nikt nie wie dlaczego.
+ *
+ * Przy podnoszeniu tej stalej podnies tez EXPECTED_PLUGIN_VERSION
+ * w companion-app/src/shared/pluginVersion.ts — to jedyne dwa miejsca.
+ */
+#define SCREENSHARE_PLUGIN_VERSION "0.2.0"
+
+PLUGINS_EXPORTDLL const char* ts3plugin_version() { return SCREENSHARE_PLUGIN_VERSION; }
 PLUGINS_EXPORTDLL int ts3plugin_apiVersion() { return PLUGIN_API_VERSION; }
 PLUGINS_EXPORTDLL const char* ts3plugin_author() { return "Konrad"; }
 PLUGINS_EXPORTDLL const char* ts3plugin_description()
@@ -181,7 +195,18 @@ static void utf8ToWide(const char* utf8, wchar_t* out, int outChars)
     }
 }
 
-static void launchCompanion(uint64 serverConnectionHandlerID, uint64 channelID)
+/*
+ * Kanal bierzemy z getChannelOfClient dla NASZEGO klienta, a nie z tego,
+ * na ktorym kliknieto menu. Stare zachowanie (selectedItemID) bylo
+ * przyczyna objawu "osoba wyszla, wrocila i trafila do innego lobby":
+ * wystarczylo kliknac prawym na innym kanale w drzewie niz ten, w ktorym
+ * sie siedzi, zeby policzyc inny pokoj. Udostepnianie "do innego kanalu"
+ * jest zawsze pomylka, wiec tej mozliwosci po prostu nie ma.
+ *
+ * Pozycja w menu zostaje na KANALE, bo tam ludzie ja znaja, a etykieta
+ * "Udostepnij ekran" nigdy nie obiecywala klikniętego kanalu.
+ */
+static void launchCompanion(uint64 serverConnectionHandlerID)
 {
     char* serverUid = NULL;
     char* nickname  = NULL;
@@ -192,11 +217,32 @@ static void launchCompanion(uint64 serverConnectionHandlerID, uint64 channelID)
         return;
     }
 
-    if (ts3.getClientID(serverConnectionHandlerID, &myClientID) == ERROR_ok) {
-        /* Nick jest opcjonalny: bez niego serwer sygnalizacyjny nada zastępczy
-         * "Uzytkownik N", więc brak nicku nie może blokować uruchomienia. */
-        ts3.getClientVariableAsString(serverConnectionHandlerID, myClientID, CLIENT_NICKNAME, &nickname);
+    /*
+     * Ten odczyt byl dotad opcjonalny (sluzyl tylko nickowi). Od 0.2.0 jest
+     * KONIECZNY, bo bez numeru klienta nie da sie zapytac o kanal obecnosci.
+     */
+    if (ts3.getClientID(serverConnectionHandlerID, &myClientID) != ERROR_ok) {
+        ts3.logMessage("Nie udalo sie odczytac wlasnego ID klienta", LogLevel_ERROR, "TS3ScreenShare", serverConnectionHandlerID);
+        ts3.freeMemory(serverUid);
+        return;
     }
+
+    /*
+     * Gdy to zawiedzie, NIE uruchamiamy aplikacji i nie cofamy sie do
+     * klikniętego kanalu. Cofniecie wygladaloby na ostroznosc, a po cichu
+     * przywracaloby dokladnie ten blad, ktory ta wersja naprawia — czlowiek
+     * dostalby lobby i nie mialby pojecia, ze jest w zlym.
+     */
+    uint64 channelID = 0;
+    if (ts3.getChannelOfClient(serverConnectionHandlerID, myClientID, &channelID) != ERROR_ok || channelID == 0) {
+        ts3.logMessage("Nie udalo sie odczytac kanalu, w ktorym jestes — nie uruchamiam aplikacji", LogLevel_ERROR, "TS3ScreenShare", serverConnectionHandlerID);
+        ts3.freeMemory(serverUid);
+        return;
+    }
+
+    /* Nick jest opcjonalny: bez niego serwer sygnalizacyjny nada zastępczy
+     * "Uzytkownik N", więc brak nicku nie może blokować uruchomienia. */
+    ts3.getClientVariableAsString(serverConnectionHandlerID, myClientID, CLIENT_NICKNAME, &nickname);
 
     char exePath[MAX_PATH];
     resolveCompanionPath(exePath, sizeof(exePath));
@@ -219,11 +265,15 @@ static void launchCompanion(uint64 serverConnectionHandlerID, uint64 channelID)
 
     /* Cudzysłowy wokół ścieżki i nicku: obie potrafią zawierać spacje. */
     wchar_t cmdline[2048];
+    wchar_t versionW[32];
+    utf8ToWide(SCREENSHARE_PLUGIN_VERSION, versionW, 32);
+
     _snwprintf_s(cmdline, 2048, _TRUNCATE,
-                 L"\"%s\" --ts3-server=\"%s\" --channel=%llu%s%s%s",
+                 L"\"%s\" --ts3-server=\"%s\" --channel=%llu --plugin-version=%s%s%s%s",
                  exePathW,
                  serverUidW,
                  (unsigned long long)channelID,
+                 versionW,
                  nickname ? L" --nick=\"" : L"",
                  nickname ? nicknameW : L"",
                  nickname ? L"\"" : L"");
@@ -256,6 +306,11 @@ PLUGINS_EXPORTDLL void ts3plugin_onMenuItemEvent(uint64 serverConnectionHandlerI
 {
     if (type != PLUGIN_MENU_TYPE_CHANNEL || menuItemID != MENU_ID_SHARE) return;
 
-    /* selectedItemID to ID kanału, na którym kliknięto menu. */
-    launchCompanion(serverConnectionHandlerID, selectedItemID);
+    /*
+     * selectedItemID (kanal, na ktorym kliknieto) jest CELOWO ignorowany od
+     * 0.2.0 — pokoj liczy sie z kanalu obecnosci, patrz launchCompanion.
+     * Parametr zostaje w sygnaturze, bo narzuca ja TeamSpeak.
+     */
+    (void)selectedItemID;
+    launchCompanion(serverConnectionHandlerID);
 }

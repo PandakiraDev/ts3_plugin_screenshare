@@ -237,3 +237,31 @@ test('kolejność odwrotna nadal wygrywa wartością, nie obecnością', () => {
  * `flags.set` jest WARUNKOWY i nie kasuje wartości podanej wcześniej —
  * pilnują trzy testy nad tym miejscem (sygnalizacja, nick, lobby).
  */
+
+test('wersja wtyczki trafia do opcji uruchomienia', () => {
+  const result = parseLaunchArgs(['--ts3-server=a.pl', '--channel=1', '--plugin-version=0.2.0'])
+  if (!result.ok) throw new Error(result.error)
+  expect(result.options.pluginVersion).toBe('0.2.0')
+})
+
+test('brak wersji wtyczki zostawia null — i to jest odpowiedź, nie brak danych', () => {
+  // Żadna wtyczka od 0.2.0 nie milczy, więc milczenie znaczy "stara wtyczka",
+  // a nie "nie wiadomo". Rozstrzyga to `pluginVersionState`.
+  const result = parseLaunchArgs(['--ts3-server=a.pl', '--channel=1'])
+  if (!result.ok) throw new Error(result.error)
+  expect(result.options.pluginVersion).toBeNull()
+})
+
+test('pusta wersja wtyczki jest tym samym co brak', () => {
+  const result = parseLaunchArgs(['--ts3-server=a.pl', '--channel=1', '--plugin-version='])
+  if (!result.ok) throw new Error(result.error)
+  expect(result.options.pluginVersion).toBeNull()
+})
+
+test('tryb samodzielny też niesie pole wersji wtyczki', () => {
+  // Bez tego pola typ LaunchOptions rozjechałby się między trybami, a oba
+  // zwroty w parseLaunchArgs muszą dawać ten sam kształt.
+  const result = parseLaunchArgs([])
+  if (!result.ok) throw new Error('spodziewano się powodzenia')
+  expect(result.options.pluginVersion).toBeNull()
+})
