@@ -28,20 +28,73 @@ Rzeczy odłożone świadomie, z ustaleniami potrzebnymi do podjęcia tematu.
 - W pętli lokalnej (dwa `RTCPeerConnection` w jednym oknie) **AV1 i VP9 negocjują
   się poprawnie** i trzymają 1920×1080 przy ~58–60 fps.
 
+**ZMIERZONE 2026-10-19 — sprzętowego kodera NIE MA i żadna flaga go nie otwiera.**
+
+To zamyka pierwszą z dwóch niewiadomych poniżej i **unieważnia „Nagrodę”** w jej
+dotychczasowym brzmieniu.
+
+*Metoda* (`companion-app/scripts/kodeki.mjs`, zostawiony w repozytorium):
+WebCodecs, nie `RTCPeerConnection` — w pętli zwrotnej szacowanie pasma zagłodziło
+VP8 i VP9 do 8–9 klatek na 8 sekund i czasy były nieporównywalne. WebCodecs nie
+ma ani szacowania pasma, ani negocjacji. Materiał to **szum**, nie prostokąty na
+gładkim tle: te drugie kompresują się trywialnie i zaniżały czas klatki o połowę.
+
+*Wynik* — `VideoEncoder.isConfigSupported` z `hardwareAcceleration:
+'prefer-hardware'`, 1920×1080\@60, Electron 33.4.11 / Chromium 130.0.6723.191:
+
+| kodek | sprzętowo | programowo | ms/klatkę | sufit fps |
+|---|---|---|---|---|
+| AV1 | **nie** | tak | 7,58 | 132 |
+| VP9 | **nie** | tak | 8,91 | 112 |
+| VP8 | **nie** | tak | 11,46 | 87 |
+| H.264 | nie | **nie** | — | — |
+
+Sprawdzone też **sześć zestawów flag** uruchomienia (`--ignore-gpu-blocklist`,
+`--disable-gpu-driver-bug-workarounds`, `--enable-features=MediaFoundationAsyncH264Encoding`
+i ich kombinacje): **wszędzie „nie”, dla wszystkich czterech kodeków.**
+
+Dwa wnioski, które zmieniają ocenę tematu:
+
+1. **Nie chodzi o licencje.** VP8, VP9 i AV1 nie są kodekami własnościowymi, a dla
+   nich też nie ma sprzętu. Budowanie Electrona z `proprietary_codecs` niczego
+   więc nie odblokuje — problem jest szerszy niż H.264.
+2. **Została nagroda mniejsza, ale realna: AV1 jest o ~34% tańszy na klatkę od
+   VP8** (7,58 kontra 11,46 ms), a VP9 o ~22%. Przy 1080p60 to różnica między
+   ~69% rdzenia (VP8) i ~46% (AV1) na samo kodowanie. Do tego AV1 jest wydajniejszy
+   bitrate'owo — w pętli WebRTC utrzymał 1080p tam, gdzie VP8 zjechał do 480×270.
+
+*Zastrzeżenia, żeby nie sprzedać tego za więcej, niż jest:* WebCodecs i WebRTC mają
+**osobne fabryki koderów**, więc 34% zmierzone w WebCodecs może w ścieżce WebRTC
+wyjść inaczej. Szum to materiał najtrudniejszy z możliwych, więc bezwzględne
+milisekundy są pesymistyczne — użyteczne są **proporcje**. Wersja Chromium nie jest
+przeszkądą (130.0.6723.191 jest powyżej progu 130.0.6703.0, od którego sprzętowe
+kodowanie w WebCodecs jest w ogóle możliwe), ale **limity zdjęto dopiero w 131** —
+więc podniesienie Electrona jest jedyną nietkniętą dźwignią i da się ją sprawdzić
+tym samym skryptem w dziesięć minut.
+
+*Pułapka pomiarowa warta zapamiętania:* `hardwareAcceleration` przyjmuje
+`no-preference`, `prefer-hardware` i `prefer-software`. **`require-hardware` nie
+istnieje** i cicho wywala całą probę — na tym zginęła jedna runda pomiaru.
+
 **Czego NIE wiadomo:**
 
-- Czy AV1/VP9 trafiają na koder sprzętowy. Pętla lokalna nie wypełnia
-  `encoderImplementation`, więc odpowiedzi tam nie ma.
+- ~~Czy AV1/VP9 trafiają na koder sprzętowy.~~ **Odpowiedziane wyżej: nie, i żadna
+  flaga tego nie zmienia.**
 - Dlaczego preferencja kodeka **nie zadziałała w spakowanej aplikacji** — mimo
   ustawienia AV1/VP9 nadal negocjowało się VP8 z `libvpx`. Kod eksperymentalny
-  został wycofany.
+  został wycofany. **To jest teraz JEDYNY blokujacy nieznany** — i warto go podjąć,
+  bo nagroda (te ~34% CPU) nadal istnieje, tylko jest mniejsza, niż zakładano.
 
 **Od czego zacząć:** sprawdzić, czy funkcja ustawiająca preferencje w ogóle się
 wykonuje w zbudowanej wersji (log do konsoli renderera + `read_console_messages`).
 Dopiero potem mierzyć `encoderImplementation` przez `npm run e2e:fps`.
 
-**Nagroda:** RTX 4070 ma sprzętowy koder AV1. Jeśli Chromium go użyje, obciążenie
-CPU spada bez straty jakości.
+**Nagroda — SPROSTOWANA 2026-10-19.** Pierwotnie stało tu: „RTX 4070 ma sprzętowy
+koder AV1; jeśli Chromium go użyje, obciążenie CPU spada bez straty jakości”.
+**Chromium go nie używa i nie da się go do tego namówić flagą** (pomiar wyżej).
+Karta ten koder ma — tylko ten build Electrona go nie wystawia. Nagroda, jaka
+została, to różnica między programowym AV1 i programowym VP8: ~34% czasu kodowania
+na klatkę.
 
 **ZMIERZONE (zadanie 9) — obciążenie przy ekranie i kamerze naraz.** To była
 jedyna odłożona niewiadoma, od której zależało, czy w ogóle wracać do tematu:
