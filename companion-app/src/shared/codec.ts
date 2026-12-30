@@ -4,7 +4,9 @@
  * Tylko High, bo ono jest na liście wysyłania wyłącznie przy koderze w karcie.
  * Zwykłe H.264 umie też procesor i to wolniej od VP8.
  */
-export function cardCodecFirst<T extends { sdpFmtpLine?: string }>(codecs: readonly T[]): T[] {
+export function cardCodecFirst<T extends { mimeType: string; sdpFmtpLine?: string }>(
+  codecs: readonly T[]
+): T[] {
   const isHigh = (codec: T): boolean => /profile-level-id=6400/.test(codec.sdpFmtpLine ?? '')
   return [...codecs.filter(isHigh), ...codecs.filter((codec) => !isHigh(codec))]
 }
