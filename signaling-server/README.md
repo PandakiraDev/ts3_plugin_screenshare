@@ -116,12 +116,14 @@ gotowy klucz.
 ## Darmowy Render: co zmierzono (2026-12-30)
 
 - **Usypia usługę po ~15 minutach bez wiadomości od klientów**, także wtedy, gdy ktoś
-  siedzi w lobby: milczące połączenie zostało zerwane po 15,2 min (kod 1006).
+  siedzi w lobby: milczące połączenie zostało zerwane po 15,2 min (kod 1006, dwa razy).
+- **Budzi się 18–22 s**, a próba pół minuty po zaśnięciu potrafi dostać odmowę, więc
+  aplikacja ponawia aż do skutku.
 - **Nie przepuszcza pingów protokołu.** Serwer wysyła je co 30 s, a do klienta nie
   dotarł ani jeden: odpowiada na nie pośrednik. Nie mówią więc, czy klient żyje.
 
 Dlatego aplikacja co 20 s wysyła puls: zwykły `signal` do samej siebie, który serwer
-odsyła. Trzyma on usługę na nogach, mówi aplikacji, że serwer ją słyszy, a serwerowi,
+odsyła. Trzyma on usługę na nogach (z pulsem połączenie dalej żyło po 16,5 min), mówi aplikacji, że serwer ją słyszy, a serwerowi,
 że klient jest: kto wysyłał puls i zamilkł na pięć rund (150 s), zostaje rozłączony.
 
 ## Testy

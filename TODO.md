@@ -361,11 +361,9 @@ poprawkę już ma.
 - **Instalacja tuż po zamknięciu okna a nowa sesja w tym samym momencie.**
   Instalator odpalony po wyjściu z aplikacji przechodzi przez
   `allowOnlyOneInstallerInstance.nsh`, który przy fladze `--updated` po
-  sekundzie ubija znaleziony proces aplikacji bez dialogu. Aplikacja nie ma
-  `requestSingleInstanceLock()`, a wtyczka odpala nową instancję przy każdym
-  kliknięciu w menu — teoretyczny scenariusz: zamknięcie lobby → cicha
-  instalacja rusza → w ciągu paru sekund klik „Udostępnij ekran" → nowe okno
-  znika bez wyjaśnienia. Zastrzeżenie: ta gałąź NSIS jest poprzedzona
+  sekundzie ubija znaleziony proces aplikacji bez dialogu. Teoretyczny
+  scenariusz: zamknięcie lobby → cicha instalacja rusza → w ciągu paru sekund
+  klik „Udostępnij ekran" → nowe okno znika bez wyjaśnienia. Zastrzeżenie: ta gałąź NSIS jest poprzedzona
   sprawdzeniem, czy rodzicem instalatora nie jest sama aplikacja — jeśli
   proces rodzica jeszcze żyje, może się w ogóle nie wykonać. **Tego nie
   zweryfikowano empirycznie.**
@@ -789,29 +787,13 @@ zdalnym nadawcą i odpowiedzieć, które ogniwo łańcucha siada.
 **Dla kawałka C — to, co wyszło przy okazji i czego nikt nie szukał** (to
 najcenniejszy wynik tego wydania):
 
-- **Kanał kliknięty, nie zajmowany, jako kandydat na przyczynę zgłoszenia 1.**
-  Wtyczka (`plugin/src/plugin.c:255-260`) bierze `selectedItemID` z menu
-  kanału, więc dwie osoby siedzące w jednym kanale, które kliknęły
-  „Udostępnij ekran" na różnych kanałach, dostaną dwa różne pokoje. Serwer
-  jest u wszystkich identyczny, więc kanał to jedyne wejście, które się
-  różni (spec, akapit o odcisku palca lobby).
-- **Brak `requestSingleInstanceLock()`.** `src/main/index.ts` nie woła go
-  nigdzie, a `createWindow()` leci bezwarunkowo po `whenReady`
-  (`index.ts:203`), więc każde kliknięcie menu w TS3 (`CreateProcessW`,
-  `plugin.c:237`) otwiera **nowe okno**. Jedna osoba może mieć naraz dwa okna
-  na różne kanały i patrzeć na niewłaściwe; odcisk jest per okno. Ten sam brak
-  wypłynął już przy instalatorze (§ 3.1). Skutek uboczny dla diagnostyki był
-  początkowo gorszy, niż tu pisało, i został **złagodzony** w rundzie poprawek
-  po przeglądzie całej gałęzi: nazwa pliku jest teraz per sesja
-  (`YYYY-MM-DD-HHmmss.jsonl`), więc dwa okna trafiają w jeden plik tylko wtedy,
-  gdy wystartują w tej samej sekundzie, a każda linia niesie `instanceId`, więc
-  przeplecione serie **dają się rozdzielić**. Bez `instanceId` czytający widziałby
-  jedną sesję, w której co sekundę zmienia się komplet strumieni, i wyciągnąłby
-  wniosek „połączenia zrywają się co sekundę" — dokładnie ten błędny wniosek,
-  któremu miało zapobiec pole `streamsAgeMs`. Zostaje reszta: `ceilingReported`
-  jest per proces, a sufit per plik, więc dwa okna w jednym pliku dopiszą dwie
-  notki, a zapis z dwóch procesów nie jest atomowy, więc może powstać linia
-  niebędąca poprawnym JSON-em.
+- ~~Kanał kliknięty, nie zajmowany, jako kandydat na przyczynę zgłoszenia 1.~~
+  **ZROBIONE (wtyczka 0.2.0)**: potwierdziło się, pokój liczy się teraz z kanału,
+  w którym się siedzi.
+- ~~Brak `requestSingleInstanceLock()`.~~ **ZROBIONE (2026-12-30)**: kliknięcie
+  w menu podnosi otwarte okno, a z innego kanału przenosi je do nowego lobby.
+  Wcześniej ta sama osoba siedziała w lobby podwójnie. Kilka okien naraz (testy)
+  dalej daje osobny `--user-data-dir`.
 - **Okno zna tylko ID kanału**, którego klient TS3 nie pokazuje w zwykłym
   widoku — rozmówcy porównają „42 kontra 57", ale nie sprawdzą tego z niczym,
   co widzą w TS3. `--channel-name` przekazywane przez wtyczkę zrobiłoby
@@ -822,8 +804,36 @@ najcenniejszy wynik tego wydania):
   Przemianowanie dotyka pięciu plików (`cli.ts`, `cli.test.ts`, `room.ts`,
   `room.test.ts`, `LobbyView.tsx`) i czeka na kawałek C.
 
+## 6. Połączenie z serwerem wraca samo — ZROBIONE (2026-12-30)
+
+Zaczęło się od zrzutu kolegi z 0.3.4: „Nie udało się połączyć z
+wss://ts3-screenshare-signaling.onrender.com". Odtworzone słowo w słowo na żywym
+serwerze; pomiary Rendera są w `signaling-server/README.md`.
+
+- **Przyczyna:** po ~15 minutach ciszy Render zrywa połączenia i usypia serwer,
+  także gdy ktoś siedzi w lobby. 0.3.4 próbowało połączyć się dokładnie raz,
+  a próba pół minuty po zaśnięciu dostała odmowę.
+- **Druga przyczyna zgłoszenia 1** (wniosek z pomiarów, nie obserwacja u dwóch
+  osób): po takim zerwaniu obraz leciał dalej, bo idzie bezpośrednio między
+  ludźmi. Kto wtedy wyszedł i wrócił, trafiał do pustego pokoju na świeżo
+  uruchomionym serwerze, a reszta go nie widziała aż do otwarcia okna od nowa.
+- **Teraz:** aplikacja ponawia sama (`keepConnected.ts`), a puls co 20 s nie
+  pozwala serwerowi zasnąć i wykrywa martwe połączenie. Na żywym serwerze: powrót
+  do pokoju 19 s po zerwaniu, a z pulsem połączenie otwarte po 16,5 min.
+
+Zostaje świadomie:
+
+- przy powrocie obraz mruga na 1–3 s, kafelek traci powiększenie, a schowany
+  podgląd siebie wraca; po restarcie serwera wracają też schowane cudze obrazy;
+- po cichym zerwaniu łącza człowiek wisi w lobby jeszcze do 150 s;
+- aplikacje do 0.3.4 włącznie nie pulsują, więc lobby złożone z samych takich
+  dalej zasypia.
+
 ## 4. Drobne
 
+- **Nazwa użytkownika Windows spoza strony kodowej systemu** (np. cyrylica na
+  polskim Windows): instalator zapisuje ścieżkę aplikacji stroną kodową, więc
+  wtyczka jej nie znajdzie. Polskie litery działają od wtyczki 0.2.0.
 - **Podpis kodu** — SmartScreen ostrzega przy instalacji. Certyfikat to kilkaset
   złotych rocznie.
 - **Dźwięk nie działa na Sound Blaster AE-5** (`NotReadableError`), a u innych
@@ -837,14 +847,13 @@ kilkanaście minut:
 - **Sekcja „Kamera" w trybie samodzielnym nic nie robi.** `App.tsx` woła
   `useCamera(false, …)`, a tryb bez wtyczki i tak nic nie nadaje — ustawienia
   lądują w stanie i giną przy zamknięciu okna.
-- **Błąd nieudanego zatrzymania ekranu nie ma gdzie się pokazać.** `startError`
-  renderuje się tylko wewnątrz `SourcePicker`, więc w głównym widoku lobby
-  komunikat przepada.
+- ~~Błąd nieudanego zatrzymania ekranu nie ma gdzie się pokazać.~~
+  **ZROBIONE (2026-12-30)**: `startError` ma pasek także w głównym widoku.
 - **`takeOldestPending` w `SignalingClient` może odrzucić niewłaściwą
-  obietnicę.** Wiadomość `error` z serwera nie niesie pola `kind`, więc przy
-  zbiegu okoliczności (np. zaległy kandydat ICE do peera, który wyszedł)
-  użytkownik zobaczy mrugnięcie kamery i komunikat bez związku. Pełna naprawa
-  wymaga dodania `kind` do wiadomości `error` w protokole.
+  obietnicę**, bo wiadomość `error` z serwera nie niesie pola `kind`.
+  **Od 2026-12-30** odbity sygnał do osoby, która wyszła (`Nieznany peer`),
+  nie wywraca już niczyjego żądania, a to był jedyny przypadek spotykany
+  w praktyce. Pełna naprawa dalej wymaga `kind` w protokole.
 - **Test `lobby-kafelki.test.ts` buduje oczekiwanie tą samą funkcją, której
   używa implementacja** — w izolacji sprawdza sam siebie. Rozróżnialność ratuje
   osobny `session-keys.test.ts`, więc luki w pokryciu nie ma.
@@ -860,24 +869,9 @@ kilkanaście minut:
 
 ### Długi z przeglądów kodu (diagnostyka połączenia, 2026-08-10)
 
-- **`onError` w `session.ts` został z jednym nadawcą, którego komunikat dalej
-  nie ma gdzie się pokazać.** Jedyne pozostałe wywołanie to błąd `setParameters`
-  w `applyEncoding`; ląduje w `state.error`, a `LobbyView` renderuje
-  `state.error` tylko przy `connection === 'error'` i `'bad-key'` — czyli
-  w stanach, w których `applyEncoding` się nie wykonuje. Ta sama klasa błędu co
-  bliźniaczy wpis o `startError` wyżej.
-- **Zerwanie socketu sygnalizacji w trakcie sesji nie zapala niczego.**
-  `SignalingClient` emituje `'close'`, ale nikt tego nie słucha: `connection`
-  zostaje `'ready'`, nagłówek pokazuje liczbę transmisji, pasek milczy, choć
-  aplikacja jest odcięta od serwera. Naturalny kandydat na czwarty rodzaj
-  problemu w pasku.
-  **Stan po 0.3.4:** „nikt tego nie słucha" **przestało obowiązywać** — `useLobby`
-  ma pierwszego subskrybenta w historii projektu i zerwanie trafia do dziennika
-  lobby jako wpis o poziomie błędu. Pasek dostał czwarty rodzaj problemu zgodnie
-  z tą notką. **Nadal otwarte:** nic tego połączenia nie **ponawia**, więc jedyną
-  radą pozostaje ponowne uruchomienie okna.
-- **`join` nie ma limitu czasu, choć `connect` już ma.** Limit 90 s pokrywa
-  uzgodnienie WebSocketu; jeśli serwer przyjmie połączenie i nie odpowie na
-  `join`, aplikacja tkwi w `'connecting'` bez końca — teraz przynajmniej
-  z uczciwym licznikiem zamiast niemego spinnera, ale obietnica z § 3.3 jest
-  spełniona tylko na jednym z dwóch etapów.
+- **Błąd `setParameters` z `applyEncoding` widać tylko w dzienniku lobby.**
+  To jedyny nadawca `onError` w `session.ts`; w oknie nie ma dla niego miejsca.
+- ~~Zerwanie socketu sygnalizacji w trakcie sesji nie zapala niczego.~~
+  ~~`join` nie ma limitu czasu, choć `connect` już ma.~~
+  **ZROBIONE (2026-12-30)**, oba w § 6: połączenie wraca samo, a `join` bez
+  odpowiedzi kończy puls.
