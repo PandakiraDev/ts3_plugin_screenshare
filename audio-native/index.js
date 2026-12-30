@@ -51,5 +51,6 @@ class AudioCapture {
 module.exports = {
   AudioCapture,
   FORMAT: native.FORMAT,
+  keepTimersPrecise: native.keepTimersPrecise,
   pidForWindow: native.pidForWindow
 }

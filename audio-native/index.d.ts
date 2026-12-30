@@ -20,6 +20,12 @@ export declare const FORMAT: PcmFormat
 export declare function pidForWindow(handle: number): number
 
 /**
+ * Zegary tego procesu zostaja dokladne takze wtedy, gdy jego okno jest
+ * zminimalizowane albo calkiem zasloniete. Zwraca `false`, gdy Windows odmowil.
+ */
+export declare function keepTimersPrecise(): boolean
+
+/**
  * Przechwytywanie dzwieku z jednego procesu i jego potomkow
  * (Windows 10 2004+, Process Loopback API).
  */

@@ -5,9 +5,8 @@ import { toOwnBuffer, windowHandleFromSourceId, type AppAudioFormat } from '@sha
 /**
  * Dźwięk wybranej aplikacji — krok 2 z punktu 2 w TODO.
  *
- * Moduł natywny ładujemy dopiero przy pierwszym starcie i w try/catch: bez
- * zbudowanego `.node` aplikacja ma dalej działać z samym obrazem, a nie paść
- * przy uruchomieniu.
+ * Błąd ładowania modułu natywnego zawsze łapiemy: bez zbudowanego `.node`
+ * aplikacja ma dalej działać z samym obrazem, a nie paść przy uruchomieniu.
  */
 
 type NativeCapture = {
@@ -18,6 +17,7 @@ type NativeCapture = {
 type NativeModule = {
   AudioCapture: new (pid: number) => NativeCapture
   FORMAT: AppAudioFormat
+  keepTimersPrecise: () => boolean
   pidForWindow: (handle: number) => number
 }
 
@@ -38,6 +38,18 @@ async function loadNative(): Promise<NativeModule> {
   const namespace = nativeModule as unknown as { default?: NativeModule }
   native = namespace.default ?? (nativeModule as unknown as NativeModule)
   return native
+}
+
+/**
+ * Windows 11 spowalnia zegary aplikacji, której okno jest zminimalizowane albo
+ * całkiem zasłonięte, np. grą. Udostępnianie ekranu spadało wtedy z 57 do 32 kl/s.
+ */
+export function keepTimersPrecise(): void {
+  loadNative()
+    .then((module) => module.keepTimersPrecise())
+    .catch(() => {
+      /* bez tego udostępnianie działa, tylko wolniej */
+    })
 }
 
 export function registerAppAudio(): void {

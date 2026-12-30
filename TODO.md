@@ -68,7 +68,12 @@ AV1 i VP9 kodował wtedy procesor i żadna flaga tego nie zmieniała.
   prostuje kolory VP8, które wzięte prosto z przechwytywania są przekłamane (do 20/255).
 - **Ścieżka złożona w JS nie powtarza klatek.** Bez powtórek widz, który wszedł na
   nieruchome okno, ma czarny kafelek. Kopię klatki nadajnik wyrzuca, więc ostatnia jest
-  co sekundę rysowana od nowa.
+  co sekundę rysowana od nowa. Okres zegara to 900 ms: w ukrytym oknie Chromium budzi
+  zegary raz na sekundę i przy równych 1000 ms wypadało czasem co drugie powtórzenie.
+- **Zminimalizowana aplikacja ma wolniejsze zegary.** Windows 11 rozciąga jej wtedy 5 ms
+  do 15 ms, a przechwytywanie liczy nimi klatki i spadało z 57 do 32 kl/s. Wyłącza to
+  `keepTimersPrecise` z modułu natywnego, wystarczy w procesie głównym. Według Microsoftu
+  dotyczy to też okna całkiem zasłoniętego, np. grą. Tego nie udało się odtworzyć poza ekranem.
 - **Restart sterownika karty kończy udostępnianie** z komunikatem i trzeba kliknąć jeszcze
   raz. Automatyczne wznowienie w 3 z 6 prób zostawiało 1 kl/s aż do zamknięcia aplikacji.
 - **Skrócenie kolejki wysyłania ekranu (`WebRTC-ProbingScreenshareBwe`) też usuwa to
@@ -78,11 +83,6 @@ AV1 i VP9 kodował wtedy procesor i żadna flaga tego nie zmieniała.
 
 - **AMD, Intel, cały monitor i HDR.** Nie sprawdzone. Kolumna „koder” w tabeli pod
   `Ctrl+Shift+D` powie, czy u kogoś koduje karta.
-- **Zminimalizowane okno aplikacji:** Windows 11 spowalnia mu zegary (5 ms trwa 15 ms)
-  i udostępnianie spada do ok. 32 kl/s, we wcześniejszych wersjach tak samo. Pomaga jedno
-  wywołanie w procesie głównym (32 → 57 kl/s): `SetProcessInformation`,
-  `ProcessPowerThrottling`, `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` na 0.
-  Trzeba je dopisać do modułu natywnego.
 - **AV1 na karcie.** Lepszy obraz przy tym samym łączu, ale tylko na nowych kartach
   i w Chromium na Windows domyślnie wyłączone. H.264 i tak musi zostać jako zapas.
 - **Po każdym podniesieniu Electrona** zmierzyć od nowa płynność w 1080p i 4K, opóźnienie
