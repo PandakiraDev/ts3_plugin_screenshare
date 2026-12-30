@@ -825,7 +825,8 @@ Zostaje świadomie:
 
 - przy powrocie obraz mruga na 1–3 s, kafelek traci powiększenie, a schowany
   podgląd siebie wraca; po restarcie serwera wracają też schowane cudze obrazy;
-- po cichym zerwaniu łącza człowiek wisi w lobby jeszcze do 150 s;
+- ubity proces aplikacji (nie zamknięte okno) widać w lobby jeszcze przez ~20 s,
+  a po cichym zerwaniu łącza do 150 s;
 - aplikacje do 0.3.4 włącznie nie pulsują, więc lobby złożone z samych takich
   dalej zasypia.
 

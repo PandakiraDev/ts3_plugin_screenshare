@@ -49,6 +49,7 @@ ich nie parsuje. Dzięki temu krok 3 (WebRTC) nie wymaga ruszania serwera.
 | `{ type: 'start-stream', kind }` | Zgłoszenie nadawania; `kind` to `'screen'` albo `'camera'` |
 | `{ type: 'stop-stream', kind }` | Koniec nadawania; tylko nadający |
 | `{ type: 'signal', to, payload }` | Przekaż `payload` do peera `to` w moim pokoju. Do samego siebie = puls (niżej) |
+| `{ type: 'leave' }` | Wychodzę. Serwer od razu zrywa połączenie i powiadamia pokój |
 
 ### Serwer → klient
 
@@ -121,6 +122,9 @@ gotowy klucz.
   aplikacja ponawia aż do skutku.
 - **Nie przepuszcza pingów protokołu.** Serwer wysyła je co 30 s, a do klienta nie
   dotarł ani jeden: odpowiada na nie pośrednik. Nie mówią więc, czy klient żyje.
+- **Zamknięcie gniazda oddaje serwerowi dopiero po 10 s**, a nagłe zerwanie po 20 s
+  (lokalnie 3 ms). Dlatego aplikacja, wychodząc, wysyła `leave`: zwykła wiadomość
+  dochodzi w 0,2 s także z zamykanego okna.
 
 Dlatego aplikacja co 20 s wysyła puls: zwykły `signal` do samej siebie, który serwer
 odsyła. Trzyma on usługę na nogach (z pulsem połączenie dalej żyło po 16,5 min), mówi

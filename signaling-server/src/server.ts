@@ -285,6 +285,13 @@ export async function startSignalingServer(
         return
       }
 
+      if (message.type === 'leave') {
+        // Pośrednik Rendera oddaje zamknięcie gniazda dopiero po 10–20 s, więc
+        // zrywamy je sami. Resztę robi zwykłe sprzątanie z `close`.
+        socket.terminate()
+        return
+      }
+
       const sender = self
       if (!sender) {
         send(socket, { type: 'error', message: 'Najpierw dołącz do pokoju' })
