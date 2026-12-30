@@ -95,8 +95,7 @@ export function useConnectionHealth(
     // `state.signalingClosed` MUSI tu być. W projekcie nie ma lintera, więc
     // `exhaustive-deps` nie jest niczym wymuszane: pominięte pole dałoby kod
     // kompletny i zielone testy, a pasek zapaliłby się dopiero przy następnej
-    // niezależnej zmianie w lobby — czyli po zerwaniu gniazda najprawdopodobniej
-    // nigdy, bo zerwane gniazdo przestaje przynosić zmiany. Zegar
+    // niezależnej zmianie w lobby, a zerwane gniazdo zmian nie przynosi. Zegar
     // `PROBLEM_TICK_MS` tego nie ratuje: `recompute` domyka starą wartość pola
     // z renderu, w którym efekt wystartował.
   }, [

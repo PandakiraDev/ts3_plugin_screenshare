@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { JoinResult, SignalingClient } from '../src/renderer/signaling/SignalingClient'
 import { LobbySession, type LobbyCallbacks } from '../src/renderer/webrtc/session'
+import type { StreamKind, StreamRef } from '../src/shared/types'
 
 /*
  * Rezygnacja z odbioru i powrót do niego, widziane od strony sygnalizacji.
@@ -21,6 +22,8 @@ interface Harness {
   session: LobbySession
   /** Co poszło do sygnalizacji, w kolejności wysyłki. */
   sent: { to: string; payload: Record<string, unknown> }[]
+  /** Rodzaje strumieni zgłoszone serwerowi, w kolejności. */
+  announced: StreamKind[]
   /** Udaje zdarzenie od serwera sygnalizacyjnego. */
   fire: (event: string, ...args: unknown[]) => void
 }
@@ -60,9 +63,14 @@ const JOINED_BOTH: JoinResult = {
   ]
 }
 
-function harness(callbacks: Partial<LobbyCallbacks> = {}, joined: JoinResult = JOINED): Harness {
+function harness(
+  callbacks: Partial<LobbyCallbacks> = {},
+  joined: JoinResult = JOINED,
+  previous?: LobbySession
+): Harness {
   const listeners = new Map<string, Listener[]>()
   const sent: Harness['sent'] = []
+  const announced: StreamKind[] = []
   const signaling = {
     on(event: string, listener: Listener): void {
       const list = listeners.get(event) ?? []
@@ -72,18 +80,25 @@ function harness(callbacks: Partial<LobbyCallbacks> = {}, joined: JoinResult = J
     signal(to: string, payload: unknown): void {
       sent.push({ to, payload: payload as Record<string, unknown> })
     },
-    startStream(): Promise<void> {
+    startStream(kind: StreamKind): Promise<void> {
+      announced.push(kind)
       return Promise.resolve()
+    },
+    /** Nigdy nie odpowiada — jak serwer, z którym właśnie urwało się połączenie. */
+    stopStream(): Promise<void> {
+      return new Promise(() => {})
     }
   }
-  const session = new LobbySession(signaling as unknown as SignalingClient, {
-    ...NO_CALLBACKS,
-    ...callbacks
-  })
+  const session = new LobbySession(
+    signaling as unknown as SignalingClient,
+    { ...NO_CALLBACKS, ...callbacks },
+    previous
+  )
   session.begin(joined)
   return {
     session,
     sent,
+    announced,
     fire: (event, ...args) => {
       for (const listener of listeners.get(event) ?? []) {
         ;(listener as (...rest: unknown[]) => void)(...args)
@@ -115,9 +130,7 @@ test('powrót do odbioru prosi nadawcę o ofertę', () => {
 })
 
 test('powrót do odbioru po wyjściu osoby nie wysyła nic', () => {
-  // Osoba mogła wyjść między ukryciem i odkryciem. Sygnał do nieobecnego
-  // serwer odbija błędem `Nieznany peer: …`, a ten błąd klient przypisuje
-  // najstarszemu wiszącemu żądaniu — wywróciłby np. włączanie kamery.
+  // Osoba mogła wyjść między ukryciem i odkryciem — wtedy nie ma kogo prosić.
   // Wyjście idzie PRAWDZIWYM zdarzeniem `peer-left`, nie dłubaniem
   // w prywatnych polach, żeby test potwierdzał więcej niż to, co sam ustawił.
   const { session, sent, fire } = harness()
@@ -563,4 +576,51 @@ test('prośba o powrót od osoby, która już wyszła, nie daje oferty', () =>
     fire('signal', 'michal', { kind: 'subscribe', streamKind: 'screen' })
     await flush()
     expect(sent).toHaveLength(1)
+  }))
+
+// --- odzyskane połączenie --------------------------------------------------
+
+test('po odzyskaniu połączenia nadajemy dalej to, co nadawaliśmy', () =>
+  withFakeConnections(async () => {
+    const before = harness()
+    await before.session.startStream(localVideoStream(), 'screen')
+    await flush()
+
+    // Serwer zna nas teraz pod nowym identyfikatorem i nie wie o żadnym naszym strumieniu.
+    const streamers: StreamRef[][] = []
+    const after = harness(
+      { onStreamersChange: (refs) => streamers.push(refs) },
+      { ...JOINED, peerId: 'ja-po-powrocie', streams: [] },
+      before.session
+    )
+    before.session.dispose()
+    await flush()
+
+    expect(after.announced).toEqual(['screen'])
+    expect(after.sent).toStrictEqual([
+      {
+        to: 'michal',
+        payload: { kind: 'offer', sdp: 'sdp-atrapa', owner: 'ja-po-powrocie', stream: 'screen' }
+      }
+    ])
+    // Ani przez chwilę „nie nadaję": interfejs włączyłby wtedy kamerę drugi raz.
+    expect(streamers.length).toBeGreaterThan(0)
+    for (const refs of streamers) {
+      expect(refs).toContainEqual({ peerId: 'ja-po-powrocie', kind: 'screen' })
+    }
+  }))
+
+test('zakończona transmisja znika od razu, bez czekania na serwer', () =>
+  withFakeConnections(async () => {
+    // Przy zerwanym połączeniu potwierdzenie nie przyjdzie, a przycisk dalej
+    // twierdziłby, że udostępniasz ekran.
+    const streamers: StreamRef[][] = []
+    const { session, fire } = harness({ onStreamersChange: (refs) => streamers.push(refs) })
+    await session.startStream(localVideoStream(), 'screen')
+    fire('stream-started', { peerId: 'ja', kind: 'screen' })
+    expect(streamers.at(-1)).toContainEqual({ peerId: 'ja', kind: 'screen' })
+
+    void session.stopStream('screen')
+
+    expect(streamers.at(-1)).not.toContainEqual({ peerId: 'ja', kind: 'screen' })
   }))

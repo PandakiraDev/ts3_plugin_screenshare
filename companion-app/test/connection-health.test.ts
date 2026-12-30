@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   NO_UPLINK_WATCH,
+  SERVER_UNREACHABLE_AFTER_MS,
   UPLINK_DEBOUNCE_MS,
   UPLINK_WARMUP_MS,
   advanceUplinkWatch,
@@ -31,6 +32,17 @@ test('długie łączenie zgłasza budzenie serwera z licznikiem', () => {
   const problem = pickProblem({ ...NIC, connectingForMs: 23_400 })
   expect(problem).toEqual({ kind: 'server-waking', secondsWaiting: 23 })
   expect(problemText(problem!)).toContain('0:23')
+})
+
+test('gdy serwer nie wstaje długo, pasek przestaje obiecywać budzenie', () => {
+  // Awaria serwera i brak internetu wyglądają stąd tak samo, więc zdanie nie
+  // może wskazywać jednego winnego. Próby trwają dalej, stąd „próbuję".
+  const waking = pickProblem({ ...NIC, connectingForMs: SERVER_UNREACHABLE_AFTER_MS - 1 })
+  expect(waking?.kind).toBe('server-waking')
+  const problem = pickProblem({ ...NIC, connectingForMs: SERVER_UNREACHABLE_AFTER_MS })
+  expect(problem).toEqual({ kind: 'server-unreachable' })
+  expect(problemText(problem!)).toMatch(/internet/i)
+  expect(problemText(problem!)).toMatch(/próbuję dalej/i)
 })
 
 test('budzenie serwera wygrywa z pozostałymi problemami', () => {
@@ -195,17 +207,13 @@ test('nieosiągalny peer wygrywa z zacinaniem u widzów', () => {
 // --- zerwane gniazdo sygnalizacji ------------------------------------------
 
 test('zerwane gniazdo sygnalizacji zapala pasek', () => {
-  // Do 0.3.4 to była jedyna awaria, przy której pasek milczał, a aplikacja
-  // wyglądała na połączoną: `connection` zostaje na `ready`, `error` się nie
-  // zmienia, tylko lobby przestaje dostawać cokolwiek od serwera.
+  // `connection` zostaje wtedy na `ready`, bo obraz idzie dalej bezpośrednio
+  // między ludźmi, więc pasek jest jedynym śladem.
   expect(pickProblem({ ...NIC, signalingClosed: true })).toEqual({ kind: 'signaling-closed' })
 })
 
 test('zerwane gniazdo wygrywa ze wszystkimi pozostałymi problemami', () => {
-  // Wszystkie cztery pozostałe warunki naraz — wygrać ma gniazdo, bo jest
-  // przyczyną, a jego rada jest jedyną, która dotyczy tego stanu. Pełne
-  // uzasadnienie, osobno dla każdego z czterech (bo nie wszystkie zamarzają —
-  // dwa dalej są świeże), stoi przy `pickProblem`.
+  // Wszystkie cztery pozostałe warunki naraz. Uzasadnienie stoi przy `pickProblem`.
   const problem = pickProblem({
     connectingForMs: 30_000,
     unreachableNames: ['Michał'],
@@ -218,10 +226,7 @@ test('zerwane gniazdo wygrywa ze wszystkimi pozostałymi problemami', () => {
 
 test('wyzerowane pole gasi pasek bez żadnego przycisku zamykania', () => {
   // To jest cała różnica między „stanem bieżącym" a „zapamiętanym zdarzeniem"
-  // z nagłówka modułu: `signalingClosed` wygląda jak zdarzenie, ale zeruje je
-  // nowa próba połączenia w `useLobby`, więc pasek gaśnie sam. Gdyby ktoś
-  // dołożył ponawianie i zapomniał zerować pole po UDANYM połączeniu, ten pasek
-  // zostałby zapalony do końca sesji.
+  // z nagłówka modułu: `useLobby` zeruje to pole po powrocie do pokoju.
   expect(pickProblem({ ...NIC, signalingClosed: true })).not.toBeNull()
   expect(pickProblem({ ...NIC, signalingClosed: false })).toBeNull()
 })
@@ -231,19 +236,20 @@ test('komunikat o zerwanym gnieździe mówi dokładnie to zdanie', () => {
   // (`test/lobby-events.test.ts`). To zdanie czyta człowiek w trakcie grania
   // i po nim ma wiedzieć, że dalsza cisza w lobby nie jest ciszą w pokoju.
   expect(problemText({ kind: 'signaling-closed' })).toBe(
-    'Połączenie z serwerem zerwane — wejścia, wyjścia i nowe transmisje nie będą już ' +
-      'widoczne. Nic tego połączenia nie ponawia: otwórz okno ponownie z menu kanału ' +
-      'w TeamSpeaku.'
+    'Połączenie z serwerem zerwane. Łączę ponownie… Do tego czasu nie zobaczysz ' +
+      'nowych osób ani transmisji.'
   )
 })
 
-test('komunikat o zerwanym gnieździe radzi, co zrobić, i nie każe czekać', () => {
-  // Zadanie 8 ustaliło, że nic tego połączenia nie ponawia, więc jedyną
-  // prawdziwą radą jest ponowne otwarcie okna. „Czekam…", którym pasek odpowiada
-  // na budzący się serwer, byłoby tu obietnicą powrotu, który nie nastąpi.
-  const text = problemText({ kind: 'signaling-closed' })
-  expect(text).toMatch(/otwórz okno ponownie/i)
-  expect(text).not.toMatch(/czekam|za chwilę/i)
+test('żaden komunikat o serwerze nie każe otwierać okna od nowa', () => {
+  // Aplikacja łączy się sama. Zamknięcie okna przerwałoby tylko trwający obraz.
+  for (const problem of [
+    { kind: 'signaling-closed' },
+    { kind: 'server-waking', secondsWaiting: 7 },
+    { kind: 'server-unreachable' }
+  ] as const) {
+    expect(problemText(problem)).not.toMatch(/otwórz|uruchom|zamknij/i)
+  }
 })
 
 test('komunikat o zerwanym gnieździe nie wskazuje żadnego uczestnika', () => {

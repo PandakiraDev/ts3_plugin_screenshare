@@ -530,7 +530,7 @@ test('pierwsze przestawienie nie gubi kafelka ukrytego przed nim', () => {
 
 test('przy martwym gnieździe cudzego strumienia nie wolno przełączać', () => {
   // Prośba `subscribe` jedzie gniazdem sygnalizacji, a `send()` na gnieździe
-  // CLOSED nie rzuca — ukrycie byłoby drogą w jedną stronę do końca życia okna.
+  // CLOSED nie rzuca — kliknięcie wyglądałoby na zepsute aż do powrotu połączenia.
   expect(canToggleStream({ isMe: false, signalingClosed: true })).toBe(false)
 })
 

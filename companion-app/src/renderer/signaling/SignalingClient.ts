@@ -35,6 +35,16 @@ interface Pending {
   reject: (err: Error) => void
 }
 
+/**
+ * Co ile sprawdzamy, czy serwer dalej nas słyszy. Zerwane łącze potrafi nie
+ * zamknąć gniazda, więc bez pytania okno wyglądałoby na połączone bez końca.
+ *
+ * Pytaniem jest zwykła wiadomość, nie ping protokołu: przeglądarka nie daje go
+ * wysłać, a darmowy Render usypia usługę po 15 minutach bez wiadomości, także
+ * wtedy, gdy ktoś siedzi w lobby.
+ */
+const HEARTBEAT_MS = 20_000
+
 export class SignalingClient {
   private readonly socket: WebSocket
   private readonly listeners = new Map<keyof EventMap, Function[]>()
@@ -52,17 +62,42 @@ export class SignalingClient {
   private readonly pendingStop = new Map<StreamKind, Pending>()
 
   private _peerId: string | null = null
+  /** Czy od poprzedniego uderzenia pulsu przyszło cokolwiek od serwera. */
+  private heardFromServer = true
+  private readonly heartbeat: ReturnType<typeof setInterval>
+  private closed = false
 
-  private constructor(socket: WebSocket) {
+  private constructor(socket: WebSocket, heartbeatMs: number) {
     this.socket = socket
     this.socket.addEventListener('message', (event) => {
+      this.heardFromServer = true
       this.handle(String((event as MessageEvent).data))
     })
-    this.socket.addEventListener('close', () => {
-      this._peerId = null
-      this.failPending(new Error('Połączenie z serwerem sygnalizacyjnym zerwane'))
-      this.emit('close')
-    })
+    this.socket.addEventListener('close', () => this.onClosed())
+    this.heartbeat = setInterval(() => this.checkServer(), heartbeatMs)
+  }
+
+  private checkServer(): void {
+    if (!this.heardFromServer) {
+      // Nie czekamy na zdarzenie `close`: przy martwym łączu przeglądarka daje
+      // je dopiero po własnym limicie, a wiemy już wszystko.
+      this.onClosed()
+      this.socket.close()
+      return
+    }
+    this.heardFromServer = false
+    // Sygnał do samych siebie serwer odsyła, więc działa to także z serwerem
+    // sprzed tej zmiany.
+    if (this._peerId) this.signal(this._peerId, { kind: 'ping' })
+  }
+
+  private onClosed(): void {
+    if (this.closed) return
+    this.closed = true
+    clearInterval(this.heartbeat)
+    this._peerId = null
+    this.failPending(new Error('Połączenie z serwerem sygnalizacyjnym zerwane'))
+    this.emit('close')
   }
 
   get peerId(): string | null {
@@ -70,11 +105,15 @@ export class SignalingClient {
   }
 
   /**
-   * `timeoutMs` jest parametrem, a nie stałą, wyłącznie po to, żeby test limitu
-   * nie musiał trwać półtorej minuty. Wartość domyślna z zapasem pokrywa zimny
-   * start uśpionego Rendera (~kilkadziesiąt sekund).
+   * `timeoutMs` i `heartbeatMs` są parametrami, a nie stałymi, wyłącznie po to,
+   * żeby testy nie musiały trwać półtorej minuty. Domyślny limit z zapasem
+   * pokrywa zimny start uśpionego Rendera (~kilkadziesiąt sekund).
    */
-  static connect(url: string, timeoutMs = 90_000): Promise<SignalingClient> {
+  static connect(
+    url: string,
+    timeoutMs = 90_000,
+    heartbeatMs = HEARTBEAT_MS
+  ): Promise<SignalingClient> {
     return new Promise((resolve, reject) => {
       const socket = new WebSocket(url)
 
@@ -98,7 +137,7 @@ export class SignalingClient {
         'open',
         () => {
           clearTimeout(timer)
-          resolve(new SignalingClient(socket))
+          resolve(new SignalingClient(socket, heartbeatMs))
         },
         { once: true }
       )
@@ -130,23 +169,28 @@ export class SignalingClient {
 
   join(roomId: string, displayName: string | null, apiKey = ''): Promise<JoinResult> {
     return new Promise<JoinResult>((resolve, reject) => {
+      this.request({ type: 'join', roomId, displayName, apiKey })
       this.pendingJoin = { resolve: resolve as never, reject }
-      this.send({ type: 'join', roomId, displayName, apiKey })
     })
   }
 
   /** Zgłasza chęć nadawania danego rodzaju strumienia (ekran albo kamera). */
   startStream(kind: StreamKind): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      this.request({ type: 'start-stream', kind })
       this.pendingStart.set(kind, { resolve: resolve as never, reject })
-      this.send({ type: 'start-stream', kind })
     })
   }
 
+  /**
+   * Zerwane połączenie SPEŁNIA to zgłoszenie, zamiast je odrzucać: serwer sam
+   * zdejmuje transmisje rozłączonego, więc nie ma o czym straszyć użytkownika.
+   */
   stopStream(kind: StreamKind): Promise<void> {
+    if (!this.isOpen) return Promise.resolve()
     return new Promise<void>((resolve, reject) => {
+      this.request({ type: 'stop-stream', kind })
       this.pendingStop.set(kind, { resolve: resolve as never, reject })
-      this.send({ type: 'stop-stream', kind })
     })
   }
 
@@ -162,10 +206,24 @@ export class SignalingClient {
     this.socket.send(JSON.stringify(message))
   }
 
+  private get isOpen(): boolean {
+    return !this.closed && this.socket.readyState === WebSocket.OPEN
+  }
+
+  /**
+   * Wiadomość, na którą serwer odpowiada. `send()` na zamkniętym gnieździe
+   * nie rzuca, tylko gubi treść, więc bez tej odmowy obietnica wisiałaby bez końca.
+   */
+  private request(message: unknown): void {
+    if (!this.isOpen) throw new Error('Brak połączenia z serwerem — trwa ponowne łączenie.')
+    this.send(message)
+  }
+
   private failPending(err: Error): void {
     this.pendingJoin?.reject(err)
     for (const pending of this.pendingStart.values()) pending.reject(err)
-    for (const pending of this.pendingStop.values()) pending.reject(err)
+    // Powód stoi przy `stopStream`.
+    for (const pending of this.pendingStop.values()) pending.resolve(undefined as never)
     this.pendingJoin = null
     this.pendingStart.clear()
     this.pendingStop.clear()
@@ -263,14 +321,17 @@ export class SignalingClient {
         return
       }
       case 'signal':
+        // Odesłany puls (`checkServer`): swoje już zrobił, dochodząc.
+        if (message['from'] === this._peerId) return
         this.emit('signal', message['from'] as string, message['payload'])
         return
       case 'error': {
         const text = String(message['message'] ?? 'Nieznany błąd serwera')
         // Błąd tuż po żądaniu to jego odrzucenie (np. "nie udostępniasz
         // kamery"), a nie ogólny błąd — inaczej UI nie wiedziałoby, że
-        // żądanie nie wyszło.
-        const pending = this.takeOldestPending()
+        // żądanie nie wyszło. Wyjątek: odbity SYGNAŁ do kogoś, kto właśnie
+        // wyszedł. Nie dotyczy żadnego żądania, a wywracał np. włączaną kamerę.
+        const pending = text.startsWith('Nieznany peer') ? null : this.takeOldestPending()
         if (pending) {
           pending.reject(new Error(text))
           return

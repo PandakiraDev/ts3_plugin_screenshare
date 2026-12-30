@@ -2,9 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { StreamKind, StreamRef } from '../../shared/types'
 import type { LaunchOptions } from '../../shared/cli'
 import type { FreezeReport } from '@shared/viewerQuality'
-import { SignalingClient } from '../signaling/SignalingClient'
+import { keepConnected } from '../signaling/keepConnected'
 import type { PeerInfo } from '../signaling/SignalingClient'
-import { LobbySession, connectionKey, type DiagnosticConnection } from '../webrtc/session'
+import {
+  LobbySession,
+  connectionKey,
+  type DiagnosticConnection,
+  type LobbyCallbacks
+} from '../webrtc/session'
 
 /** Jeden odebrany strumień. Ta sama osoba może mieć tu dwa wpisy: ekran i kamerę. */
 export interface RemoteStream {
@@ -93,7 +98,8 @@ export function pruneAbsent(
 }
 
 export interface LobbyState {
-  connection: 'connecting' | 'ready' | 'error' | 'bad-key'
+  /** Stanu „błąd" nie ma: nieudana próba to dalej łączenie, bo następna rusza sama. */
+  connection: 'connecting' | 'ready' | 'bad-key'
   /** Rodzaje, które nadajemy MY. Ekran i kamera są niezależne — mogą być oba. */
   myStreamKinds: StreamKind[]
   /** Wszystkie nadawane strumienie w pokoju, łącznie z naszymi. */
@@ -112,17 +118,9 @@ export interface LobbyState {
   /** peerId osób, z którymi połączenie padło. Puste = wszystko w porządku. */
   unreachablePeerIds: string[]
   /**
-   * Czy gniazdo do serwera sygnalizacyjnego padło bez naszego udziału.
-   *
-   * CZYTA TO WYŁĄCZNIE DZIENNIK i tak ma zostać. To pole nie zmienia ani
-   * `connection`, ani `error`, ani niczego w interfejsie — a to znaczy, że po
-   * zerwaniu aplikacja NADAL wygląda na połączoną, choć nie dostaje już zmian
-   * składu. Tak jest celowo: zachowanie przy zerwanym gnieździe (ponowienie
-   * połączenia, komunikat dla użytkownika, zmiana `connection` na `error`) to
-   * osobna decyzja właściciela, a przemycenie jej w zmianie o logach zmieniłoby
-   * to, co widzi użytkownik, bez jego zgody. Najpierw dziennik ma pokazać na
-   * jego maszynie, czy to naprawdę jest przyczyna objawu „ktoś wyszedł i nie
-   * może wrócić do tego samego lobby".
+   * Czy straciliśmy połączenie z serwerem już PO wejściu do pokoju i jeszcze go
+   * nie odzyskaliśmy. `connection` zostaje wtedy `ready`: lista i obraz są dalej
+   * na ekranie, bo wideo idzie bezpośrednio między ludźmi.
    */
   signalingClosed: boolean
   /**
@@ -180,145 +178,110 @@ export interface Lobby {
  */
 export function useLobby(options: LaunchOptions, apiKeyVersion = 0): Lobby {
   const [state, setState] = useState<LobbyState>(INITIAL)
-  const signalingRef = useRef<SignalingClient | null>(null)
   const sessionRef = useRef<LobbySession | null>(null)
   const myPeerIdRef = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!options.roomId) return
+    const { roomId } = options
+    if (!roomId) return
 
     setState((current) => ({
       ...current,
       connection: 'connecting',
       connectingSince: Date.now(),
-      error: null,
-      // Zerujemy razem z `error` i z tego samego powodu: zaczyna się NOWA próba,
-      // a zerwanie, które zapisał dziennik, dotyczyło poprzedniego gniazda.
-      // Bez tego kolejne zerwanie nie byłoby już żadną zmianą stanu i nie
-      // dałoby wpisu.
-      signalingClosed: false
+      error: null
     }))
 
-    let cancelled = false
-    void (async () => {
-      try {
-        const signaling = await SignalingClient.connect(options.signalingUrl)
-        if (cancelled) {
-          signaling.close()
-          return
+    const callbacks: LobbyCallbacks = {
+      onRemoteStream: (peerId, kind, stream) => {
+        setState((current) => {
+          // Nowa mapa, nie mutacja: React porownuje referencje.
+          const remoteStreams = new Map(current.remoteStreams)
+          const key = connectionKey(peerId, kind)
+          // null = koniec TEGO strumienia; drugi strumien tej samej osoby zostaje.
+          if (stream) remoteStreams.set(key, { peerId, kind, stream })
+          else remoteStreams.delete(key)
+          return { ...current, remoteStreams }
+        })
+      },
+      onStreamersChange: (streams) => {
+        setState((current) => ({
+          ...current,
+          streams,
+          // Serwer rozglasza tez nasze wlasne start/stop-stream.
+          myStreamKinds: streams.filter((s) => s.peerId === myPeerIdRef.current).map((s) => s.kind)
+        }))
+      },
+      onPeersChange: (peers) =>
+        setState((current) => ({
+          ...current,
+          peers,
+          // Lista uczestnikow jest jedynym miejscem, w ktorym widac odejscie
+          // osoby w calosci — po niej sprzatamy oba jej strumienie naraz.
+          remoteStreams: pruneAbsent(
+            current.remoteStreams,
+            peers.map((p) => p.peerId)
+          )
+        })),
+      onViewersChange: (peerIds) => setState((current) => ({ ...current, viewerPeerIds: peerIds })),
+      onError: (message) => setState((current) => ({ ...current, error: message })),
+      onUnreachableChange: (peerIds) =>
+        setState((current) => ({ ...current, unreachablePeerIds: peerIds })),
+      onViewerQualityChange: (peerId, report) =>
+        setState((current) => {
+          // Nowa mapa, nie mutacja: React porównuje referencje.
+          const viewerQuality = new Map(current.viewerQuality)
+          viewerQuality.set(peerId, { report, receivedAt: Date.now() })
+          return { ...current, viewerQuality }
+        })
+    }
+
+    const leave = keepConnected(
+      options.signalingUrl,
+      async (signaling) =>
+        signaling.join(roomId, options.displayName, await window.companion.getApiKey()),
+      {
+        onJoined: (signaling, joined) => {
+          // Stara sesja żyła do tej chwili celowo: obraz idzie bezpośrednio
+          // między ludźmi, więc zerwanie z serwerem go nie przerwało.
+          const session = new LobbySession(signaling, callbacks, sessionRef.current)
+          sessionRef.current?.dispose()
+          sessionRef.current = session
+          myPeerIdRef.current = joined.peerId
+          setState((current) => ({
+            ...current,
+            connection: 'ready',
+            connectingSince: null,
+            error: null,
+            signalingClosed: false,
+            me: { peerId: joined.peerId, displayName: joined.displayName },
+            // Obraz po starych połączeniach jest martwy, nowy przyjdzie z nowymi ofertami.
+            remoteStreams: new Map(),
+            viewerQuality: new Map()
+          }))
+          session.begin(joined)
+        },
+        onLost: () => setState((current) => ({ ...current, signalingClosed: true })),
+        onAttemptFailed: (message) => setState((current) => ({ ...current, error: message })),
+        onBadKey: (message) => {
+          // Klucz mógł przestać działać w trakcie pokoju. Bez zamknięcia sesji
+          // ekran szedłby dalej do widzów zza pytania o klucz.
+          sessionRef.current?.dispose()
+          sessionRef.current = null
+          setState((current) => ({
+            ...INITIAL,
+            connection: 'bad-key',
+            error: message,
+            signalingClosed: current.signalingClosed
+          }))
         }
-        signalingRef.current = signaling
-
-        /*
-         * Zamknięcie gniazda do serwera sygnalizacyjnego — JEDYNY subskrybent
-         * tego zdarzenia i zarazem pierwszy w historii tego projektu.
-         * `SignalingClient` emitował je od początku, ale nikt nie słuchał, więc
-         * padnięcie gniazda po udanym wejściu nie zostawiało ŻADNEGO śladu:
-         * `connection` zostaje na `ready`, `error` się nie zmienia (odrzucone
-         * zgłoszenia strumieni lądują w lokalnym stanie `LobbyView`, nie tutaj),
-         * a lobby od tej chwili nie dostaje już wejść ani wyjść.
-         *
-         * ZAKRES CELOWO WĄSKI — tylko odnotowanie w stanie, żeby dziennik miał
-         * co pokazać. NIE dotykamy `connection` i nie ponawiamy połączenia:
-         * zachowanie przy zerwaniu to osobna decyzja właściciela, a zmieszanie
-         * jej z diagnostyką zmieniłoby to, co widzi użytkownik, w zadaniu, które
-         * miało tylko zacząć notować. Najpierw chcemy wiedzieć z dziennika na
-         * jego maszynie, czy to jest ta przyczyna, zamiast zgadywać.
-         *
-         * `cancelled` odsiewa zamknięcia NA NASZE ŻĄDANIE: sprzątanie efektu
-         * ustawia tę flagę przed `signalingRef.current?.close()`, więc wyjście
-         * z pokoju, zmiana klucza API i drugie montowanie w `StrictMode` nie
-         * dopisują wpisu o awarii, której nie było. Zdarzenie `close` przychodzi
-         * asynchronicznie, już po ustawieniu flagi.
-         */
-        signaling.on('close', () => {
-          if (cancelled) return
-          setState((current) => ({ ...current, signalingClosed: true }))
-        })
-
-        const session = new LobbySession(signaling, {
-          onRemoteStream: (peerId, kind, stream) => {
-            setState((current) => {
-              // Nowa mapa, nie mutacja: React porownuje referencje.
-              const remoteStreams = new Map(current.remoteStreams)
-              const key = connectionKey(peerId, kind)
-              // null = koniec TEGO strumienia; drugi strumien tej samej osoby zostaje.
-              if (stream) remoteStreams.set(key, { peerId, kind, stream })
-              else remoteStreams.delete(key)
-              return { ...current, remoteStreams }
-            })
-          },
-          onStreamersChange: (streams) => {
-            setState((current) => ({
-              ...current,
-              streams,
-              // Serwer rozglasza tez nasze wlasne start/stop-stream.
-              myStreamKinds: streams
-                .filter((s) => s.peerId === myPeerIdRef.current)
-                .map((s) => s.kind)
-            }))
-          },
-          onPeersChange: (peers) =>
-            setState((current) => ({
-              ...current,
-              peers,
-              // Lista uczestnikow jest jedynym miejscem, w ktorym widac odejscie
-              // osoby w calosci — po niej sprzatamy oba jej strumienie naraz.
-              remoteStreams: pruneAbsent(
-                current.remoteStreams,
-                peers.map((p) => p.peerId)
-              )
-            })),
-          onViewersChange: (peerIds) =>
-            setState((current) => ({ ...current, viewerPeerIds: peerIds })),
-          onError: (message) => setState((current) => ({ ...current, error: message })),
-          onUnreachableChange: (peerIds) =>
-            setState((current) => ({ ...current, unreachablePeerIds: peerIds })),
-          onViewerQualityChange: (peerId, report) =>
-            setState((current) => {
-              // Nowa mapa, nie mutacja: React porównuje referencje.
-              const viewerQuality = new Map(current.viewerQuality)
-              viewerQuality.set(peerId, { report, receivedAt: Date.now() })
-              return { ...current, viewerQuality }
-            })
-        })
-        sessionRef.current = session
-
-        const apiKey = await window.companion.getApiKey()
-        const joined = await signaling.join(
-          options.roomId as string,
-          options.displayName,
-          apiKey
-        )
-        myPeerIdRef.current = joined.peerId
-        setState((current) => ({
-          ...current,
-          connection: 'ready',
-          connectingSince: null,
-          error: null,
-          me: { peerId: joined.peerId, displayName: joined.displayName }
-        }))
-        session.begin(joined)
-      } catch (err: unknown) {
-        if (cancelled) return
-        const errorMessage = err instanceof Error ? err.message : String(err)
-        // Odrzucony klucz to nie awaria — użytkownik ma go poprawić, a nie
-        // patrzeć na ogólny błąd połączenia.
-        setState((current) => ({
-          ...current,
-          connection: /klucz/i.test(errorMessage) ? 'bad-key' : 'error',
-          connectingSince: null,
-          error: errorMessage
-        }))
       }
-    })()
+    )
 
     return () => {
-      cancelled = true
+      leave()
       sessionRef.current?.dispose()
       sessionRef.current = null
-      signalingRef.current?.close()
-      signalingRef.current = null
     }
     // apiKeyVersion w zaleznosciach: zapisanie nowego klucza ma ponowic
     // polaczenie, a nie czekac na restart aplikacji.

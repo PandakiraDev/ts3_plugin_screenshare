@@ -252,15 +252,14 @@ test('własny i cudzy strumień, oba ukryte: wszystko ukryte', () => {
   )
 })
 
-test('cudzy strumień ukryty przy martwym gnieździe nie obiecuje powrotu', () => {
+test('cudzy strumień ukryty przy martwym gnieździe nie odsyła do nieaktywnego oczka', () => {
   // Prośba `subscribe` jedzie gniazdem sygnalizacji i po jego zerwaniu ginie po
-  // cichu, a oczko przy cudzym strumieniu jest wtedy nieaktywne
-  // (`canToggleStream`). Zdanie o oczku byłoby tu obietnicą, której nic nie
-  // dowiezie — obraz nie wróci do końca życia okna.
+  // cichu, więc oczko przy cudzym strumieniu jest wtedy nieaktywne
+  // (`canToggleStream`).
   const streams = [{ peerId: 'a', kind: 'screen' as const }]
   const hidden = new Set([connectionKey('a', 'screen')])
   expect(emptyGridMessage({ streams, hidden, myPeerId: 'ja', signalingClosed: true })).toBe(
-    'all-hidden-unrecoverable'
+    'all-hidden-offline'
   )
 })
 
@@ -276,7 +275,7 @@ test('sam własny podgląd ukryty przy martwym gnieździe WRÓCI, więc tekst zo
   )
 })
 
-test('własny i cudzy razem w ukryciu: liczy się ten, który nie wróci', () => {
+test('własny i cudzy razem w ukryciu: liczy się ten, którego teraz nie da się przywrócić', () => {
   // Oczko przywróci jeden z dwóch, a nie oba, więc zdanie „przywraca je" jest
   // już nieprawdą. Warunek „wszystkie ukryte należą do nas" przepuściłby ten
   // układ do łagodniejszego wariantu.
@@ -286,7 +285,7 @@ test('własny i cudzy razem w ukryciu: liczy się ten, który nie wróci', () =>
   ]
   const hidden = new Set([connectionKey('ja', 'screen'), connectionKey('a', 'screen')])
   expect(emptyGridMessage({ streams, hidden, myPeerId: 'ja', signalingClosed: true })).toBe(
-    'all-hidden-unrecoverable'
+    'all-hidden-offline'
   )
 })
 

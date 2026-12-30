@@ -171,11 +171,11 @@ export type EmptyGridMessage =
   | 'connecting'
   | 'all-hidden'
   /**
-   * Wszystko ukryte, a wśród ukrytych jest CUDZY strumień i gniazdo
-   * sygnalizacji jest martwe — czyli oczko go już nie przywróci. Osobny
+   * Wszystko ukryte, a wśród ukrytych jest CUDZY strumień i nie mamy
+   * połączenia z serwerem — czyli oczko teraz go nie przywróci. Osobny
    * wariant, nie odmiana tekstu składana wyżej: patrz nagłówek funkcji.
    */
-  | 'all-hidden-unrecoverable'
+  | 'all-hidden-offline'
 
 /**
  * Rozstrzyga, dlaczego siatka jest pusta.
@@ -204,9 +204,8 @@ export type EmptyGridMessage =
  * (`canToggleStream` w `shared/tileLayout.ts`), więc tekst i przycisk muszą
  * mówić to samo.
  *
- * `streams` po zerwaniu gniazda jest ZAMROŻONE i tak ma być: to lista
- * strumieni, o których wiemy, i dokładnie one są tymi, które zostały ukryte
- * bez drogi powrotu. Nowy strumień i tak by do nas nie dotarł.
+ * `streams` do powrotu połączenia jest ZAMROŻONE i tak ma być: to lista
+ * strumieni, o których wiemy, a nowy i tak by do nas nie dotarł.
  *
  * Dostaje DANE, a nie gotowe liczby, bo właśnie w liczeniu da się pomylić:
  * `streams` to strumienie ogłoszone przez serwer (nie kafelki, które powstają
@@ -227,7 +226,7 @@ export function emptyGridMessage(input: {
   )
   if (!allHidden) return 'connecting'
   const anyFromOthers = input.streams.some((stream) => stream.peerId !== input.myPeerId)
-  return input.signalingClosed && anyFromOthers ? 'all-hidden-unrecoverable' : 'all-hidden'
+  return input.signalingClosed && anyFromOthers ? 'all-hidden-offline' : 'all-hidden'
 }
 
 /**

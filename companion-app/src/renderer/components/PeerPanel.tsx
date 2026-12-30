@@ -141,7 +141,8 @@ export function PeerPanel({
         </>
       )}
 
-      {rows.length <= 1 && (
+      {/* Pusta lista to „jeszcze nas nie ma w pokoju", a wtedy nic nie wiemy o innych. */}
+      {rows.length === 1 && (
         <p className="settings__hint">Nikt inny nie dołączył jeszcze do kanału.</p>
       )}
     </aside>

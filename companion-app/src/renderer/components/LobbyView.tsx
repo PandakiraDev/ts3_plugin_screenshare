@@ -53,21 +53,16 @@ import { connectionKey } from '../webrtc/session'
  * Zdania o pustej siatce. `Record` po wariancie, nie `switch`: nowa przyczyna
  * nie skompiluje się bez własnego zdania.
  *
- * `all-hidden-unrecoverable` jest parą dla `all-hidden` i NIE obiecuje
- * powrotu. Zdanie o oczku byłoby tam nieprawdą: prośba `subscribe` jedzie
- * martwym gniazdem i ginie po cichu, a oczka przy cudzych strumieniach są
- * wtedy nieaktywne (`canToggleStream`). Rada jest ta sama co na pasku
- * połączenia — jedyna, jaką mamy.
+ * `all-hidden-offline` jest parą dla `all-hidden`: bez serwera oczka przy
+ * cudzych strumieniach są nieaktywne (`canToggleStream`).
  */
 const EMPTY_GRID_TEXT: Record<EmptyGridMessage, string> = {
   'nobody-streaming': 'Nikt nie nadaje obrazu. Możesz zacząć jako pierwszy.',
   connecting: 'Odbieranie obrazu…',
   'all-hidden':
     'Wszystkie strumienie są ukryte. Oczko przy nazwie w liście uczestników przywraca je.',
-  'all-hidden-unrecoverable':
-    'Wszystkie strumienie są ukryte, a połączenie z serwerem jest zerwane — cudzych ' +
-    'nie da się już przywrócić w tym oknie. Otwórz okno ponownie z menu kanału ' +
-    'w TeamSpeaku.'
+  'all-hidden-offline':
+    'Wszystkie strumienie są ukryte. Cudze przywrócisz oczkiem, gdy wróci połączenie z serwerem.'
 }
 
 interface LobbyViewProps {
@@ -404,13 +399,24 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
   // Bitrate i limit FPS idą przez setParameters — bez dotykania strumienia.
   // Osobno dla każdego rodzaju: kamera ma własny sufit i własny limit klatek,
   // więc ustawienia ekranu nie mają prawa na nią spłynąć.
+  // `myPeerId` w zależnościach, bo zmienia się przy każdym wejściu do pokoju,
+  // a wtedy sesja jest nowa i zna tylko wartości domyślne.
+  const myPeerId = lobby.state.me?.peerId ?? null
   useEffect(() => {
     applyQuality('screen', quality.bitrateKbps, quality.fps)
-  }, [quality.bitrateKbps, quality.fps, applyQuality])
+  }, [quality.bitrateKbps, quality.fps, applyQuality, myPeerId])
 
   useEffect(() => {
     applyQuality('camera', CAMERA_BITRATE_KBPS, cameraSettings.fps)
-  }, [cameraSettings.fps, applyQuality])
+  }, [cameraSettings.fps, applyQuality, myPeerId])
+
+  // Po powrocie do pokoju nadawca widzi w nas nową osobę i wysyła obraz od
+  // nowa, także ten ukryty — a ukrytego nie mamy odbierać wcale.
+  useEffect(() => {
+    for (const { peerId, kind } of lobby.state.remoteStreams.values()) {
+      if (hidden.has(connectionKey(peerId, kind))) setStreamSubscribed(peerId, kind, false)
+    }
+  }, [lobby.state.remoteStreams, hidden, setStreamSubscribed])
 
   /**
    * Zgłoszenie kamery leci osobnym efektem, a nie z handlera przycisku:
@@ -435,8 +441,7 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
   // potwierdzi start, a wtedy zatrzymywanie z handlera nie miałoby czego zdjąć.
   useEffect(() => {
     if (cameraEnabled || !sharingCamera) return
-    // Serwer może odmówić (np. przy zerwanym łączu). Bez tego byłoby to ciche
-    // odrzucenie obietnicy, a kafelek kamery zostałby u wszystkich widzów.
+    // Serwer może odmówić. Bez tego byłoby to ciche odrzucenie obietnicy.
     void stopStream('camera').catch((err: unknown) => {
       setCameraError(err instanceof Error ? err.message : String(err))
     })
@@ -532,14 +537,16 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
    * nadaje, a „Odbieranie obrazu…" nie pokazałoby się nigdy.
    */
   const emptyGridText =
-    EMPTY_GRID_TEXT[
-      emptyGridMessage({
-        streams: lobby.state.streams,
-        hidden,
-        myPeerId: lobby.state.me?.peerId ?? null,
-        signalingClosed: lobby.state.signalingClosed
-      })
-    ]
+    lobby.state.connection === 'connecting'
+      ? 'Łączę z kanałem…'
+      : EMPTY_GRID_TEXT[
+          emptyGridMessage({
+            streams: lobby.state.streams,
+            hidden,
+            myPeerId,
+            signalingClosed: lobby.state.signalingClosed
+          })
+        ]
 
   /*
    * Licznik w nagłówku z tego samego źródła co komunikat pustej siatki, bo
@@ -557,7 +564,6 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
         <AppVersion version={version} />
         <span className="app__stage-tag">
           {lobby.state.connection === 'connecting' && 'Łączenie z kanałem…'}
-          {lobby.state.connection === 'error' && 'Brak połączenia'}
           {lobby.state.connection === 'ready' &&
             (streamCount === 0
               ? 'Nikt nie nadaje obrazu'
@@ -627,21 +633,16 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
       <div className="lobby">
         <div className="viewer">
           {/* Licznik zużycia NAD sceną i POZA operatorem warunkowym niżej.
-              Scena ma trzy gałęzie — błąd połączenia, pusta siatka, siatka
-              z kafelkami — i w DOM-ie stoi zawsze dokładnie jedna, więc jedyne
-              miejsce, z którego licznik widać we wszystkich trzech, jest przed
-              nimi. „Czy aplikacja zjada maszynę" jest pytaniem sensownym także
-              wtedy, gdy nikt nie nadaje i siatka jest pusta.
+              Scena ma dwie gałęzie — pusta siatka i siatka z kafelkami —
+              i w DOM-ie stoi zawsze dokładnie jedna, więc jedyne miejsce,
+              z którego licznik widać w obu, jest przed nimi. „Czy aplikacja
+              zjada maszynę" jest pytaniem sensownym także wtedy, gdy nikt nie
+              nadaje i siatka jest pusta.
               Do 0.3.4 licznik był nakładką w prawym dolnym rogu okna
               i przykrywał pasek sterowania prawego dolnego kafelka; cały powód
               przeniesienia stoi przy `ResourceBadge`. */}
           <ResourceBadge />
-          {lobby.state.connection === 'error' ? (
-            <div className="notice notice--error">
-              <strong>Nie udało się połączyć z kanałem.</strong>
-              <span>{lobby.state.error}</span>
-            </div>
-          ) : tileRows.length === 0 ? (
+          {tileRows.length === 0 ? (
             <div className="viewer__stage">
               <div className="viewer__waiting">
                 {emptyGridText}
