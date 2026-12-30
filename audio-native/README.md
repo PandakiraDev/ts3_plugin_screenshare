@@ -116,6 +116,22 @@ Windows 11 przestaje pilnowac zegarow procesu, ktorego okno jest zminimalizowane
 z 57 do 32 kl/s. `keepTimersPrecise()` to wylacza. Wystarczy raz, w procesie
 glownym aplikacji: w pozostalych jej procesach nic juz nie dodaje.
 
+### Zamkniecie bez `stop()` wieszalo Electrona 45
+
+Kto zamyka okno w trakcie udostepniania, ten nie wola `stop()`. Node 24.24
+(Electron 45) sprzata wtedy `ThreadSafeFunction` pod blokada, na ktora czekal
+konczacy sie watek nagrywania, a destruktor czekal na ten watek. Proces zostawal
+w tle bez okna, razem z potomnymi ok. 350 MB, po jednym komplecie na kazde takie
+zamkniecie. Zwykly Node 24.18 konczyl sie normalnie, wiec testy tego nie widzialy.
+
+Dlatego `start()` zapisuje hak, ktory zatrzymuje watek, zanim Node ruszy
+`ThreadSafeFunction`. Druga polowa poprawki to flaga
+`NODE_API_SWALLOW_UNTHROWABLE_EXCEPTIONS` w `binding.gyp`: bez niej pakiet
+czekajacy w kolejce przerywal zamykany proces kodem 134.
+
+Obu rzeczy pilnuje `check/electron.js`. Z podlaczonym debugerem Electron nie
+konczy sie nigdy, takze zdrowy, wiec w ten sposob tego nie sprawdzac.
+
 ### N-API nie wymaga przebudowy pod Electrona
 
 Ten sam `.node` zbudowany dla Node 22 laduje sie w Electronie 45.8.3

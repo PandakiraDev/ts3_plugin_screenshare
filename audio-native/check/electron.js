@@ -25,9 +25,10 @@ try {
 
 const resultFile = path.join(os.tmpdir(), `audio-check-${process.pid}.json`)
 
-spawnSync(electronExe, [path.join(__dirname, 'electron-main.js')], {
+const run = spawnSync(electronExe, [path.join(__dirname, 'electron-main.js')], {
   env: { ...process.env, AUDIO_CHECK_RESULT: resultFile },
-  stdio: 'ignore'
+  stdio: 'ignore',
+  timeout: 15_000
 })
 
 if (!fs.existsSync(resultFile)) {
@@ -40,6 +41,12 @@ fs.unlinkSync(resultFile)
 
 if (!result.ok) {
   console.error(`NIE DZIALA w Electronie: ${result.error ?? `tylko ${result.frames} ramek`}`)
+  process.exit(1)
+}
+
+if (run.error || run.status !== 0) {
+  const how = run.error ? 'zawisl' : `skonczyl sie kodem ${run.status}`
+  console.error(`Electron zamkniety w trakcie przechwytywania ${how}.`)
   process.exit(1)
 }
 
