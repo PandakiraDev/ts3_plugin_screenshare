@@ -17,8 +17,11 @@ wersją. „Rdzenie” to procesor całej aplikacji nadającego:
 |---|---|---|---|
 | 1080p → 1080p | start 15–37 kl/s, potem 40; 0,94 rdzenia | 56 kl/s od startu; 0,49 rdzenia | 57; 0,29 |
 | 1440p → 1080p | start 17–31, potem 47; 1,15 | 51 od startu; 0,59 | 53; 0,34 |
-| 4K → 1080p | start 17–30, potem 32; 1,16 | 31–40 od startu; 0,82 | 51–57; 0,41 |
+| 4K → 1080p | start 17–30, potem 32; 1,16 | 31–40 od startu; 0,82 | 48–57; 0,41 |
 | 4K → 4K | 5–9, potem 6; 1,15 | 30–33 od startu; 1,03 | 50; 0,52 |
+
+Zwykłe przechwytywanie okna 4K mocno się waha: w późniejszych próbach dawało od 30 do
+55 kl/s, a prawdziwa gra miała 37.
 
 **Ostatnia kolumna działa od drugiego uruchomienia.** To funkcja Chromium
 `WebRtcAllowWgcUsingTexture` (Windows 11 24H2 lub nowszy), którą włącza się tylko przed
@@ -74,8 +77,7 @@ AV1 i VP9 kodował wtedy procesor i żadna flaga tego nie zmieniała.
 **Co zostało:**
 
 - **AMD, Intel, cały monitor i HDR.** Nie sprawdzone. Kolumna „koder” w tabeli pod
-  `Ctrl+Shift+D` powie, czy u kogoś koduje karta. Prawdziwa gra w 4K na RTX 4070 miała
-  37 kl/s, zanim klatki zaczęły zostawać w karcie.
+  `Ctrl+Shift+D` powie, czy u kogoś koduje karta.
 - **Zminimalizowane okno aplikacji:** Windows 11 spowalnia mu zegary (5 ms trwa 15 ms)
   i udostępnianie spada do ok. 32 kl/s, we wcześniejszych wersjach tak samo. Pomaga jedno
   wywołanie w procesie głównym (32 → 57 kl/s): `SetProcessInformation`,
