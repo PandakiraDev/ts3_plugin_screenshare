@@ -90,24 +90,24 @@ function checkPluginDll() {
  * przechodzi — bo wtyczka, ktora sie nie zmienila, ma wlasciwa wersje.
  */
 function checkPluginDllVersion() {
-  const zrodlo = readFileSync(PLUGIN_VERSION_TS, 'utf8')
-  const dopasowanie = zrodlo.match(/EXPECTED_PLUGIN_VERSION\s*=\s*'([^']+)'/)
-  if (!dopasowanie) {
+  const source = readFileSync(PLUGIN_VERSION_TS, 'utf8')
+  const match = source.match(/EXPECTED_PLUGIN_VERSION\s*=\s*'([^']+)'/)
+  if (!match) {
     console.error(
       `Nie znalazlem EXPECTED_PLUGIN_VERSION w ${PLUGIN_VERSION_TS}.\n` +
         'Straznik wersji wtyczki nie ma z czym porownac — popraw to zanim wydasz.'
     )
     process.exit(1)
   }
-  const oczekiwana = dopasowanie[1]
+  const expected = match[1]
 
-  const bajty = readFileSync(COMPANION_DLL)
-  if (bajty.includes(Buffer.from(oczekiwana, 'utf8'))) return
+  const bytes = readFileSync(COMPANION_DLL)
+  if (bytes.includes(Buffer.from(expected, 'utf8'))) return
 
   console.error(
-    `\nDLL wtyczki w instalatorze NIE zglasza wersji ${oczekiwana}.\n` +
+    `\nDLL wtyczki w instalatorze NIE zglasza wersji ${expected}.\n` +
       `  plik:      ${COMPANION_DLL}\n` +
-      `  oczekiwana: ${oczekiwana} (z src/shared/pluginVersion.ts)\n\n` +
+      `  oczekiwana: ${expected} (z src/shared/pluginVersion.ts)\n\n` +
       'Aplikacja od 0.2.0 ostrzega uzytkownika o starej wtyczce, wiec takie wydanie\n' +
       'ostrzegaloby wszystkich o rzeczy, ktora samo przywozi.\n\n' +
       'Napraw tak:\n' +

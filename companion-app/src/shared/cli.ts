@@ -58,9 +58,9 @@ export interface LaunchOptions {
    * użytkownik siedzi. Stąd dwie osoby z jednego kanału głosowego potrafiły
    * wylądować w dwóch różnych lobby.
    *
-   * Instalator aplikacji nie niesie wtyczki, a autoaktualizator jej nie dowozi
-   * — podmienia ją człowiek ręcznie. Dlatego aplikacja musi umieć powiedzieć,
-   * że rozmawia ze starą wtyczką; patrz `@shared/pluginVersion`.
+   * Po aktualizacji działający TeamSpeak trzyma starą wtyczkę aż do restartu,
+   * więc aplikacja musi umieć powiedzieć, że z taką rozmawia; patrz
+   * `@shared/pluginVersion`.
    */
   pluginVersion: string | null
 }

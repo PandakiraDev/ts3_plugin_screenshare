@@ -358,17 +358,16 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
    * (`plugin.c`, `VIRTUALSERVER_UNIQUE_IDENTIFIER`) — u wszystkich na jednym
    * serwerze jest identyczny, więc „jedna osoba ma domenę, druga IP" tu nie
    * zachodzi. Jedyne wejście, które realnie różni się między osobami z tego
-   * samego serwera, to numer kanału — a wtyczka bierze kanał, NA KTÓRYM
-   * kanału, w którym użytkownik SIEDZI — od wtyczki 0.2.0, która czyta go przez
-   * `getChannelOfClient`. Wcześniej brała kanał, NA KTÓRYM kliknięto menu
-   * (`selectedItemID`), i dlatego dwie osoby z jednego kanału głosowego
-   * potrafiły wylądować w dwóch różnych lobby.
+   * samego serwera, to numer kanału. Od wtyczki 0.2.0 jest to kanał, w którym
+   * użytkownik SIEDZI, a wcześniej ten, NA KTÓRYM kliknięto menu — i dlatego
+   * dwie osoby z jednego kanału głosowego potrafiły wylądować w dwóch różnych
+   * lobby.
    *
-   * Stara wtyczka dalej krąży u ludzi, bo instalator jej nie niesie, a
-   * autoaktualizator nie dowozi — dlatego obok odcisku stoi nota o jej wersji
-   * (`pluginVersionNote`). Gdy odciski się różnią, to jest pierwsza rzecz do
-   * sprawdzenia.
+   * Stara wtyczka działa u człowieka do restartu TeamSpeaka, dlatego obok
+   * odcisku stoi nota o jej wersji (`pluginVersionNote`). Gdy odciski się
+   * różnią, to jest pierwsza rzecz do sprawdzenia.
    */
+  const pluginNote = pluginVersionNote(options.pluginVersion)
   // Trzy człony warunku zawężają typy pól z `string | null` do `string`; nie
   // obsługują przypadku z czasu działania, bo w trybie lobby `parseLaunchArgs`
   // nie przepuszcza pustych wejść.
@@ -378,11 +377,12 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
           short: shortRoomFingerprint(options.roomId),
           derivedFrom:
             `Pokój wyliczony z:\n` +
-            `• kanał ${options.channelId} — ten, w którym siedzisz\n` +
+            // Starsza wtyczka podaje kanał kliknięty, więc tego o niej nie obiecujemy.
+            `• kanał ${options.channelId}${pluginNote === null ? ' — ten, w którym siedzisz' : ''}\n` +
             `• serwer ${options.ts3ServerAddress} — u wszystkich ` +
             `na tym serwerze identyczny\n` +
             `• wtyczka TS3 ${options.pluginVersion ?? 'bez podanej wersji'}`,
-          pluginNote: pluginVersionNote(options.pluginVersion)
+          pluginNote
         }
       : null
 

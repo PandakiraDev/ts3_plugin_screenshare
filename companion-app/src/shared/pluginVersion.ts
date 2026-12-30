@@ -2,9 +2,9 @@
  * Czy wtyczka TS3 jest dość nowa, żeby liczyć pokój z kanału, w którym
  * użytkownik SIEDZI, a nie z tego, na którym kliknął menu.
  *
- * Po co to w ogóle istnieje: wtyczka jest biblioteką DLL, której instalator
- * aplikacji nie niesie, a autoaktualizator nie dowozi. Podmienia ją człowiek,
- * ręcznie. Dopóki tego nie zrobi, jego aplikacja liczy pokój po staremu — i to
+ * Po co to w ogóle istnieje: aplikacja aktualizuje się sama, a z nią plik
+ * wtyczki (`build/installer.nsh`), ale działający TeamSpeak trzyma w pamięci
+ * starą bibliotekę aż do restartu. Do tego czasu liczy pokój po staremu — i to
  * jest DOKŁADNIE ta przyczyna, dla której dwie osoby z jednego kanału
  * głosowego potrafiły wylądować w dwóch różnych lobby.
  *
@@ -42,18 +42,18 @@ export type PluginVersionState =
  * jest tą samą wersją, a nie błędem. Nadmiarowe człony ignorujemy.
  */
 function parseVersion(raw: string): [number, number, number] | null {
-  const czlony = raw.trim().split('.')
-  if (czlony.length === 0 || czlony.length > 4) return null
+  const parts = raw.trim().split('.')
+  if (parts.length === 0 || parts.length > 4) return null
 
-  const liczby: number[] = []
-  for (const czlon of czlony.slice(0, 3)) {
+  const numbers: number[] = []
+  for (const part of parts.slice(0, 3)) {
     // `Number('')` to 0, a `Number('1a')` to NaN — pierwsze trzeba odrzucić
     // osobno, bo puste „1..2" nie jest wersją, tylko literówką.
-    if (!/^\d+$/.test(czlon)) return null
-    liczby.push(Number(czlon))
+    if (!/^\d+$/.test(part)) return null
+    numbers.push(Number(part))
   }
-  while (liczby.length < 3) liczby.push(0)
-  return [liczby[0] as number, liczby[1] as number, liczby[2] as number]
+  while (numbers.length < 3) numbers.push(0)
+  return [numbers[0] as number, numbers[1] as number, numbers[2] as number]
 }
 
 /**
@@ -65,8 +65,8 @@ function parseVersion(raw: string): [number, number, number] | null {
  */
 function compareVersions(a: [number, number, number], b: [number, number, number]): number {
   for (let i = 0; i < 3; i++) {
-    const roznica = (a[i] as number) - (b[i] as number)
-    if (roznica !== 0) return roznica
+    const difference = (a[i] as number) - (b[i] as number)
+    if (difference !== 0) return difference
   }
   return 0
 }
@@ -75,16 +75,20 @@ function compareVersions(a: [number, number, number], b: [number, number, number
 export function pluginVersionState(reported: string | null): PluginVersionState {
   if (reported === null || reported.trim().length === 0) return 'missing'
 
-  const przekazana = parseVersion(reported)
-  if (przekazana === null) return 'unreadable'
+  const actual = parseVersion(reported)
+  if (actual === null) return 'unreadable'
 
-  const oczekiwana = parseVersion(EXPECTED_PLUGIN_VERSION)
+  const expected = parseVersion(EXPECTED_PLUGIN_VERSION)
   // Stała w tym pliku jest poprawna, więc to nie może się zdarzyć — ale bez
   // tego sprawdzenia typ zostaje `| null` i dalsza linia nie kompiluje się.
-  if (oczekiwana === null) return 'unreadable'
+  if (expected === null) return 'unreadable'
 
-  return compareVersions(przekazana, oczekiwana) >= 0 ? 'current' : 'outdated'
+  return compareVersions(actual, expected) >= 0 ? 'current' : 'outdated'
 }
+
+/** Restart wczytuje plik, który instalator już podmienił. Druga rada jest na wypadek, gdyby nie zdołał. */
+const RESTART_ADVICE =
+  'Uruchom TeamSpeaka ponownie, a jeśli to nie pomoże, zainstaluj aplikację jeszcze raz.'
 
 /**
  * Zdanie dla człowieka, albo `null` gdy nie ma o czym mówić.
@@ -101,20 +105,20 @@ export function pluginVersionNote(reported: string | null): string | null {
         `Wtyczka TS3 jest stara (${reported?.trim()}, potrzebna ` +
         `${EXPECTED_PLUGIN_VERSION}). Liczy pokój z kanału, NA KTÓRYM ` +
         `kliknięto menu, więc możesz trafić do innego lobby niż reszta. ` +
-        `Podmień plik wtyczki.`
+        RESTART_ADVICE
       )
     case 'missing':
       return (
         `Wtyczka TS3 nie podaje swojej wersji, czyli jest sprzed ` +
         `${EXPECTED_PLUGIN_VERSION}. Liczy pokój z kanału, NA KTÓRYM ` +
         `kliknięto menu, więc możesz trafić do innego lobby niż reszta. ` +
-        `Podmień plik wtyczki.`
+        RESTART_ADVICE
       )
     case 'unreadable':
       return (
         `Nie umiem odczytać wersji wtyczki TS3 („${reported?.trim()}"). ` +
-        `Nie wiem, czy liczy pokój tak samo jak reszta — jeśli się nie ` +
-        `widzicie, podmień plik wtyczki.`
+        `Nie wiem, czy liczy pokój tak samo jak reszta. ` +
+        RESTART_ADVICE
       )
   }
 }

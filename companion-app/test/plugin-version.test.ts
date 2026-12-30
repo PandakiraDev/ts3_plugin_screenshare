@@ -62,20 +62,28 @@ test('nota milczy tylko wtedy, gdy nie ma o czym mówić', () => {
 test('nota mówi, CO Z TEGO WYNIKA, nie samą liczbę', () => {
   // „Stara wtyczka" nic nie znaczy dla kogoś, kto nie czytał kodu. Skutek —
   // inne lobby niż reszta — znaczy.
-  for (const zgloszona of [null, '0.1.0']) {
-    const nota = pluginVersionNote(zgloszona)
-    expect(nota).not.toBeNull()
-    expect(nota).toMatch(/innego lobby/)
-    expect(nota).toMatch(/[Pp]odmień/)
+  for (const reported of [null, '0.1.0']) {
+    const note = pluginVersionNote(reported)
+    expect(note).not.toBeNull()
+    expect(note).toMatch(/innego lobby/)
+  }
+})
+
+test('nota radzi restart TeamSpeaka, a nie ręczną podmianę pliku', () => {
+  // Instalator podmienia wtyczkę sam (`build/installer.nsh`), ale wczytana do
+  // TeamSpeaka zostaje w pamięci do jego restartu.
+  for (const reported of [null, '0.1.0', '0.2.x']) {
+    expect(pluginVersionNote(reported)).toMatch(/uruchom TeamSpeaka ponownie/i)
+    expect(pluginVersionNote(reported)).not.toMatch(/podmień/i)
   }
 })
 
 test('nota o śmieciach nie twierdzi, że pokój liczy się po staremu', () => {
   // Przy nieczytelnej wersji NIE WIEMY, jak liczy — i nie wolno zgadywać
   // w którąkolwiek stronę.
-  const nota = pluginVersionNote('0.2.x')
-  expect(nota).toMatch(/Nie wiem/)
-  expect(nota).not.toMatch(/NA KTÓRYM/)
+  const note = pluginVersionNote('0.2.x')
+  expect(note).toMatch(/Nie wiem/)
+  expect(note).not.toMatch(/NA KTÓRYM/)
 })
 
 test('nota podaje wersję, którą zobaczył, żeby dało się ją porównać', () => {

@@ -19,10 +19,8 @@ files:
 asarUnpack:
   - '**/*.node'
 
-# Wynik to katalog przenośny (release/win-unpacked), nie instalator.
-# Plugin uruchamia konkretny plik przez CreateProcess, więc aplikacja ma po
-# prostu leżeć w plugins\ts3-screenshare\ — NSIS byłby tu obejściem.
-# Instalator (plugin + app w jednym) dojdzie jako osobny krok.
+# Dwa wyniki: instalator z aplikacją i wtyczką (nsis, patrz build/installer.nsh)
+# oraz rozpakowany katalog (dir) do sprawdzania na miejscu.
 win:
   target:
     - nsis
