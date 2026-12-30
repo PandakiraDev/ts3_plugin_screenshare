@@ -25,6 +25,7 @@ wersją. „Rdzenie” to procesor całej aplikacji nadającego:
 startem okna. Awaria procesu graficznego kończy w niej udostępnianie, więc dostają ją
 tylko karty, które już kodowały. Pamięta o tym plik `card-encodes.txt` w danych aplikacji:
 powstaje, gdy ktoś ogląda udostępniany ekran i karta koduje, a znika, gdy karta zawiedzie.
+Koszt: przy oknie 4K ok. 0,3–0,4 GB więcej pamięci karty, jej obciążenie bez zmian.
 
 To samo porównanie dla okna 1080p z tekstem, po dwie próby. O ile widz jest z tyłu:
 
