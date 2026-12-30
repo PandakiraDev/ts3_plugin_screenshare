@@ -69,18 +69,18 @@ static char* pluginID = NULL;
  * electron-builder i tak nie respektuje (sprawdzone: aplikacja lądowała
  * w %LOCALAPPDATA%\Programs mimo nadpisania $INSTDIR).
  */
-#define COMPANION_PATH_FILE "ts3-screenshare.path"
-#define COMPANION_RELATIVE "ts3-screenshare\\TS3 Screen Share.exe"
+#define COMPANION_PATH_FILE L"ts3-screenshare.path"
+#define COMPANION_RELATIVE L"ts3-screenshare\\TS3 Screen Share.exe"
 
 PLUGINS_EXPORTDLL const char* ts3plugin_name() { return "TS3 Screen Share"; }
 /*
- * 0.2.0 lamie zachowanie: pokoj liczy sie teraz z kanalu, w ktorym
- * uzytkownik SIEDZI, a nie z tego, na ktorym kliknal menu. Numer jedzie
- * w linii polecen do aplikacji (--plugin-version), bo instalator aplikacji
- * nie niesie tej biblioteki, a autoaktualizator jej nie dowozi — podmienia
- * ja czlowiek recznie. Bez tego numeru aplikacja nie ma jak powiedziec, ze
- * rozmawia ze stara wtyczka, a wtedy dwie osoby z jednego kanalu glosowego
- * dalej potrafia wyladowac w dwoch roznych lobby i nikt nie wie dlaczego.
+ * 0.2.0 łamie zachowanie: pokój liczy się teraz z kanału, w którym
+ * użytkownik SIEDZI, a nie z tego, na którym kliknął menu. Numer jedzie
+ * w linii poleceń do aplikacji (--plugin-version), bo instalator podmienia tę
+ * bibliotekę na dysku, ale działający TeamSpeak trzyma w pamięci starą aż do
+ * restartu. Bez tego numeru aplikacja nie ma jak powiedzieć, że rozmawia ze
+ * starą wtyczką, a wtedy dwie osoby z jednego kanału głosowego dalej potrafią
+ * wylądować w dwóch różnych lobby i nikt nie wie dlaczego.
  *
  * Przy podnoszeniu tej stalej podnies tez EXPECTED_PLUGIN_VERSION
  * w companion-app/src/shared/pluginVersion.ts — to jedyne dwa miejsca.
@@ -145,45 +145,6 @@ PLUGINS_EXPORTDLL void ts3plugin_initMenus(struct PluginMenuItem*** menuItems, c
 
 /* ---- uruchamianie companion app --------------------------------------- */
 
-/** Ustala ścieżkę do .exe companion app: najpierw plik od instalatora, potem obok pluginu. */
-static void resolveCompanionPath(char* out, size_t outSize)
-{
-    char pluginDir[MAX_PATH];
-    ts3.getPluginPath(pluginDir, MAX_PATH, pluginID);
-
-    char pathFile[MAX_PATH];
-    _snprintf_s(pathFile, MAX_PATH, _TRUNCATE, "%s%s", pluginDir, COMPANION_PATH_FILE);
-
-    FILE* f = NULL;
-    if (fopen_s(&f, pathFile, "r") == 0 && f != NULL) {
-        char      line[MAX_PATH] = {0};
-        const int ok             = (fgets(line, (int)sizeof(line), f) != NULL);
-        fclose(f);
-        if (ok) {
-            /* fgets zostawia znak nowej linii; obcinamy go razem z CR i spacjami. */
-            size_t len = strlen(line);
-            while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == ' ')) {
-                line[--len] = '\0';
-            }
-            if (len > 0) {
-                _strcpy(out, outSize, line);
-                return;
-            }
-        }
-    }
-
-    _snprintf_s(out, outSize, _TRUNCATE, "%s%s", pluginDir, COMPANION_RELATIVE);
-}
-
-/*
- * Klucz pokoju liczy companion app z (identyfikator serwera + ID kanału).
- * Plugin przekazuje surowe dane; hashowanie zostaje po stronie aplikacji,
- * żeby istniała jedna implementacja tej reguły, a nie dwie do zsynchronizowania.
- *
- * Świadomie używamy VIRTUALSERVER_UNIQUE_IDENTIFIER zamiast adresu: adres bywa
- * różny (IP kontra domena, inny port), a to rozjechałoby pokoje między ludźmi
- * połączonymi z tym samym serwerem na różne sposoby.
- */
 /*
  * UTF-8 z Client API na UTF-16 dla WinAPI. Pusty napis przy braku wejścia,
  * żeby wołający nie musiał sprawdzać NULL-a przy każdym użyciu.
@@ -195,6 +156,62 @@ static void utf8ToWide(const char* utf8, wchar_t* out, int outChars)
     }
 }
 
+/** Ustala ścieżkę do .exe companion app: najpierw plik od instalatora, potem obok pluginu. */
+static void resolveCompanionPath(wchar_t* out, int outChars)
+{
+    char    pluginDir[MAX_PATH];
+    wchar_t pluginDirW[MAX_PATH];
+    ts3.getPluginPath(pluginDir, MAX_PATH, pluginID);
+    utf8ToWide(pluginDir, pluginDirW, MAX_PATH);
+
+    wchar_t pathFile[MAX_PATH];
+    _snwprintf_s(pathFile, MAX_PATH, _TRUNCATE, L"%s%s", pluginDirW, COMPANION_PATH_FILE);
+
+    FILE* f = NULL;
+    if (_wfopen_s(&f, pathFile, L"r") == 0 && f != NULL) {
+        char      line[MAX_PATH] = {0};
+        const int ok             = (fgets(line, (int)sizeof(line), f) != NULL);
+        fclose(f);
+        if (ok) {
+            /* fgets zostawia znak nowej linii; obcinamy go razem z CR i spacjami. */
+            size_t len = strlen(line);
+            while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == ' ')) {
+                line[--len] = '\0';
+            }
+            /* CP_ACP, nie UTF-8: instalator (NSIS FileWrite) zapisuje stroną kodową
+             * systemu. Czytane jako UTF-8 psuło uruchomienie każdemu, kto ma
+             * polską literę w nazwie użytkownika Windows. */
+            if (len > 0 && MultiByteToWideChar(CP_ACP, 0, line, -1, out, outChars) > 0) return;
+        }
+    }
+
+    _snwprintf_s(out, outChars, _TRUNCATE, L"%s%s", pluginDirW, COMPANION_RELATIVE);
+}
+
+/*
+ * Nick i identyfikator serwera to CUDZY tekst wstawiany w cudzysłowy. Cudzysłów
+ * w środku (albo ukośnik na końcu) zamykał argument, a reszta stawała się
+ * osobnymi przełącznikami aplikacji — także takimi, które uruchamiają programy.
+ *
+ * shortcut: nick z " albo \ widać w lobby z ' i /, pełne cytowanie, gdy to komuś przeszkodzi.
+ */
+static void neutralizeQuoting(wchar_t* text)
+{
+    for (; *text; text++) {
+        if (*text == L'"') *text = L'\'';
+        if (*text == L'\\') *text = L'/';
+    }
+}
+
+/*
+ * Klucz pokoju liczy companion app z (identyfikator serwera + ID kanału).
+ * Plugin przekazuje surowe dane; hashowanie zostaje po stronie aplikacji,
+ * żeby istniała jedna implementacja tej reguły, a nie dwie do zsynchronizowania.
+ *
+ * Świadomie używamy VIRTUALSERVER_UNIQUE_IDENTIFIER zamiast adresu: adres bywa
+ * różny (IP kontra domena, inny port), a to rozjechałoby pokoje między ludźmi
+ * połączonymi z tym samym serwerem na różne sposoby.
+ */
 /*
  * Kanal bierzemy z getChannelOfClient dla NASZEGO klienta, a nie z tego,
  * na ktorym kliknieto menu. Stare zachowanie (selectedItemID) bylo
@@ -244,24 +261,20 @@ static void launchCompanion(uint64 serverConnectionHandlerID)
      * "Uzytkownik N", więc brak nicku nie może blokować uruchomienia. */
     ts3.getClientVariableAsString(serverConnectionHandlerID, myClientID, CLIENT_NICKNAME, &nickname);
 
-    char exePath[MAX_PATH];
-    resolveCompanionPath(exePath, sizeof(exePath));
-
     /*
      * Client API TS3 oddaje napisy w UTF-8, a CreateProcessA interpretuje je
      * według systemowej strony kodowej (w Polsce 1250). Nick "Michał" docierał
      * przez to do companion app jako "MichaÅ‚". Dlatego całą linię poleceń
      * budujemy w UTF-16 i wołamy wersję W.
-     *
-     * Dotyczy też ścieżki: getPluginPath zwraca UTF-8, więc katalog użytkownika
-     * z polskimi znakami psuł uruchomienie w ogóle.
      */
     wchar_t exePathW[MAX_PATH];
     wchar_t serverUidW[256];
     wchar_t nicknameW[128];
-    utf8ToWide(exePath, exePathW, MAX_PATH);
+    resolveCompanionPath(exePathW, MAX_PATH);
     utf8ToWide(serverUid, serverUidW, 256);
     utf8ToWide(nickname, nicknameW, 128);
+    neutralizeQuoting(serverUidW);
+    neutralizeQuoting(nicknameW);
 
     /* Cudzysłowy wokół ścieżki i nicku: obie potrafią zawierać spacje. */
     wchar_t cmdline[2048];
@@ -290,10 +303,13 @@ static void launchCompanion(uint64 serverConnectionHandlerID)
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     } else {
-        char err[512];
+        const DWORD error = GetLastError();
+        char        exePath[MAX_PATH * 3]; /* UTF-8: do trzech bajtów na znak UTF-16 */
+        char        err[sizeof(exePath) + 100];
+        WideCharToMultiByte(CP_UTF8, 0, exePathW, -1, exePath, sizeof(exePath), NULL, NULL);
         _snprintf_s(err, sizeof(err), _TRUNCATE,
                     "Nie udało się uruchomić companion app (błąd %lu): %s",
-                    GetLastError(), exePath);
+                    error, exePath);
         ts3.logMessage(err, LogLevel_ERROR, "TS3ScreenShare", serverConnectionHandlerID);
         ts3.printMessageToCurrentTab("[TS3 Screen Share] Nie udalo sie uruchomic aplikacji udostepniania.");
     }

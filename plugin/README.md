@@ -48,7 +48,8 @@ i sam możesz zacząć nadawać. Została jedna pozycja.
 | Argument | Skąd |
 | --- | --- |
 | `--ts3-server` | `VIRTUALSERVER_UNIQUE_IDENTIFIER` |
-| `--channel` | ID kanału, na którym kliknięto menu |
+| `--channel` | ID kanału, w którym siedzi użytkownik (`getChannelOfClient`) |
+| `--plugin-version` | wersja wtyczki; aplikacja ostrzega, gdy jest za stara |
 | `--nick` | `CLIENT_NICKNAME` (opcjonalny) |
 
 Świadomie **identyfikator serwera, nie adres**: adres bywa różny (IP kontra
@@ -66,6 +67,9 @@ build.bat
 
 Uruchamiaj z „x64 Native Tools Command Prompt for VS", inaczej `cl.exe` nie
 będzie w PATH. Skrypt sam to sprawdza i mówi, co zrobić.
+
+`build.bat test` dodatkowo sprawdza uruchamianie aplikacji bez TeamSpeaka:
+ścieżkę z polskimi znakami i nick albo identyfikator serwera z cudzysłowem.
 
 Potem skopiuj `build\ts3_screenshare.dll` do `%APPDATA%\TS3Client\plugins\`
 i w kliencie: Narzędzia → Opcje → Wtyczki → Przeładuj.
