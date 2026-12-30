@@ -111,8 +111,11 @@ Inne skrypty: `npm run build` (typecheck + bundle do `out/`), `npm run typecheck
   Miniaturki idą do renderera jako JPEG data URL (NativeImage nie przechodzi przez IPC).
 - `src/preload/index.ts` — `contextBridge` wystawia `window.companion`.
   `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`.
+- `src/main/cardEncoder.ts` — przed nadawaniem ekranu sprawdza, czy karta graficzna
+  naprawdę koduje H.264. Robi to ukryta strona w osobnym procesie, bo koder, który
+  zawisł, zatrzymuje w swoim oknie całe przechwytywanie.
 - `src/renderer/hooks/useCapture.ts` — `getDisplayMedia`; wybrane źródło podaje proces
-  główny. Zmiana źródła lub jakości restartuje stream, stare tracki są zawsze
+  główny. Zmiana źródła, FPS albo dźwięku restartuje stream, stare tracki są zawsze
   zatrzymywane, a zniknięcie źródła kończy udostępnianie z komunikatem.
 - `src/renderer/signaling/keepConnected.ts` — wchodzi do pokoju i w nim zostaje: po
   nieudanej próbie i po zerwaniu próbuje od nowa. Dlaczego to konieczne, mówi pomiar
@@ -141,7 +144,9 @@ dostawał 101 px szerokości i nie dało się nim wypełnić kafelka. JPEG, bo c
 miniaturek waży wtedy ~490 KB zamiast ~1,3 MB w PNG.
 
 ## Ustawienia
-- **Rozdzielczość**: 720p / 1080p / 1440p / natywna źródła.
+- **Rozdzielczość**: 720p / 1080p / 1440p / natywna źródła (do 4K). Większe źródło
+  zmniejsza nadajnik (`scaleResolutionDownTo`), a nie przechwytywanie: tam Chromium
+  gubi opis kolorów i widz H.264 dostaje przekłamane barwy.
 - **FPS**: 30 / 60.
 - **Bitrate**: 2,5 / 5 / 8 / 15 / 25 Mb/s (domyślnie 8). Idzie do
   `RTCRtpSender.setParameters()` → `maxBitrate`, działa też w trakcie nadawania.
@@ -157,18 +162,19 @@ klatkowanie, choć nim nie jest.
 | --- | --- |
 | domyślne WebRTC (2,5 Mb/s) | 1080p, 58 fps, ale mocna kompresja |
 | `maintain-framerate` + hint `motion` | 60 fps, ale obraz zbity do **480×270** |
-| `maintain-resolution` + hint `detail` (wybrane) | 1080p, 40–55 fps, bitrate do limitu |
+| `maintain-resolution` + hint `detail` (wybrane), VP8 na procesorze | 1080p, 40–55 fps, przez pierwsze sekundy 15–35 |
+| to samo, H.264 na karcie graficznej (obecnie) | 1080p, ok. 55 fps od pierwszej sekundy i o połowę mniej procesora |
 
-Sufit płynności stawia koder: Chromium negocjuje **VP8 kodowany programowo**
-(`libvpx`), co przy 1080p zjada CPU. Od Electrona 45 `setCodecPreferences` przyjmuje
-H.264 i H.265, które koduje karta graficzna, ale aplikacja jeszcze z tego nie
-korzysta — pomiary w [`TODO.md`](../TODO.md) § 1.
+Ekran koduje **karta graficzna** (H.264). Gdy karta nie umie albo milczy przez 3 s,
+obraz idzie jako VP8 z procesora (`libvpx`), a gdy zawiodła, aplikacja pokazuje powód.
+Kamera zostaje przy VP8. Czym koduje się każdy strumień, mówi kolumna „koder” w tabeli
+pod `Ctrl+Shift+D`. Pomiary i to, co zostało do zrobienia: [`TODO.md`](../TODO.md) § 1.
 
-Praktycznie: jeśli zależy Ci na płynności bardziej niż na ostrości, zejdź na
-720p — wtedy koder programowy spokojnie wyrabia 60 fps.
+Praktycznie: jeśli w kolumnie „koder” stoi „VP8 · procesor” i brakuje płynności, zejdź
+na 720p — wtedy koder programowy spokojnie wyrabia 60 fps.
 
-Badge w nagłówku podglądu pokazuje realnie wynegocjowane wymiary i FPS ścieżki wideo,
-więc widać czy constrainty faktycznie zadziałały.
+Badge w nagłówku podglądu pokazuje rozmiar i FPS **źródła**, a nie obrazu, który idzie
+do widzów.
 
 ## WebRTC
 
@@ -202,8 +208,9 @@ to jedyna rzecz, która wyłapie ich rozjechanie się.
 
 WebRTC nie da się sensownie testować w Node, więc pokrywa je `e2e/lobby.mjs`.
 
-Zmiana rozdzielczości albo FPS w trakcie nadawania podmienia ścieżkę przez
-`RTCRtpSender.replaceTrack` (bez renegocjacji). Wcześniej kończyła transmisję,
+Zmiana źródła albo FPS w trakcie nadawania podmienia ścieżkę przez
+`RTCRtpSender.replaceTrack` (bez renegocjacji), a zmiana rozdzielczości i bitrate
+idzie przez `setParameters`. Podmiana ścieżki wcześniej kończyła transmisję,
 bo `useCapture` na moment ustawia strumień na `null` przy restarcie capture,
 a kod sprzątający brał to za koniec źródła.
 

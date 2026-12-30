@@ -98,6 +98,19 @@ oddaje. Odtworzyłem to, zatrzymując sam wątek kodera:
   1080p i 4K w 60 kl/s na karcie oraz VP8 przy zatrzymanym koderze.
 - Właściciel: prawdziwa gra, a u znajomych z AMD lub Intelem kolumna „koder”.
 
+## Co zmieniły próby na żywo (2026-12-30)
+
+- **Kartę sprawdza ukryta strona w osobnym procesie**, a nie okno aplikacji (punkt 1).
+  Koder, który zawisł przy uruchamianiu, zatrzymywał w oknie wszystkie przechwycone
+  klatki i obrazu nie dostawał nikt. Na całe sprawdzenie, z otwarciem strony, jest 3 s.
+- **Powód awarii karty widać jako pasek w lobby** (punkt 3). Bez tego trafiał tylko do
+  dziennika.
+- **Obraz zmniejsza nadajnik, a nie przechwytywanie.** Chromium gubiło po drodze opis
+  kolorów i widz dostawał przekłamane barwy (do 18/255), gdy źródło było większe niż
+  wybrana rozdzielczość. Koszt: 0,05–0,15 rdzenia u nadającego.
+- **Cel 60 kl/s w 4K nie jest osiągnięty dla okien 4K.** Koder nadąża, ale samo
+  przechwytywanie oddaje 31–47 kl/s. Liczby i możliwe wyjście: `TODO.md` § 1.
+
 ## Zostaje budującemu
 
 Nazwy plików i funkcji, podział na testy, dokładne brzmienie komunikatów.
