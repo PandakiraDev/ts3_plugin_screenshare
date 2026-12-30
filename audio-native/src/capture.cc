@@ -88,6 +88,7 @@ private:
     void CaptureLoop();
     HRESULT Open(IAudioClient** client, IAudioCaptureClient** capture, HANDLE* audioEvent);
     void StopWorker();
+    static void StopAtExit(void* self) { static_cast<AudioCapture*>(self)->StopWorker(); }
 
     DWORD pid_ = 0;
     std::thread worker_;
@@ -267,6 +268,10 @@ Napi::Value AudioCapture::Start(const Napi::CallbackInfo& info) {
 
     tsfn_ = Napi::ThreadSafeFunction::New(env, info[0].As<Napi::Function>(),
                                           "ts3-audio-capture", 0, 1);
+    // Program moze sie zamknac bez stop(). Node 24.24 wola wtedy destruktor, trzymajac
+    // blokade tsfn_, na ktora czeka konczacy sie watek roboczy, i proces wisi bez konca.
+    // Hak rusza wczesniej, bo Node wola je od najnowszego, a tsfn_ dodala swoj przed nami.
+    napi_add_env_cleanup_hook(env, StopAtExit, this);
     worker_ = std::thread(&AudioCapture::CaptureLoop, this);
 
     HRESULT hr;
@@ -290,7 +295,10 @@ Napi::Value AudioCapture::Start(const Napi::CallbackInfo& info) {
 }
 
 void AudioCapture::StopWorker() {
-    if (stopEvent_) SetEvent(stopEvent_);
+    if (stopEvent_) {
+        napi_remove_env_cleanup_hook(Env(), StopAtExit, this);
+        SetEvent(stopEvent_);
+    }
     if (worker_.joinable()) worker_.join();
     if (stopEvent_) {
         CloseHandle(stopEvent_);

@@ -6,6 +6,12 @@ const { app } = require('electron')
 
 const resultFile = process.env.AUDIO_CHECK_RESULT
 
+// Pakiety maja jeszcze czekac w kolejce, gdy Electron zacznie sie zwijac.
+app.on('quit', () => {
+  const end = Date.now() + 100
+  while (Date.now() < end);
+})
+
 function finish(result) {
   fs.writeFileSync(resultFile, JSON.stringify(result), 'utf8')
   app.quit()
@@ -21,8 +27,8 @@ app.whenReady().then(() => {
       bytes += chunk.length
     })
 
+    // Celowo bez stop(): tak zamyka sie aplikacja w trakcie udostepniania z dzwiekiem.
     setTimeout(() => {
-      capture.stop()
       const frames = bytes / (FORMAT.channels * FORMAT.bytesPerSample)
       finish({
         ok: frames > FORMAT.sampleRate * 0.5,
