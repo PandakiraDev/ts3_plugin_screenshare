@@ -38,6 +38,7 @@ export type ClientMessage =
   | { type: 'signal'; to: string; payload: unknown }
   | { type: 'start-stream'; kind: StreamKind }
   | { type: 'stop-stream'; kind: StreamKind }
+  | { type: 'leave' }
 
 /** Wiadomości serwer → klient. */
 export type ServerMessage =
@@ -173,6 +174,8 @@ export function parseClientMessage(raw: string): ParseResult {
       if (!result.ok) return { ok: false, error: result.error }
       return { ok: true, message: { type: 'stop-stream', kind: result.kind } }
     }
+    case 'leave':
+      return { ok: true, message: { type: 'leave' } }
     default:
       return { ok: false, error: `Nieznany typ wiadomości: ${String(fields['type'])}` }
   }

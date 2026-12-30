@@ -83,7 +83,7 @@ export class SignalingClient {
       // Nie czekamy na zdarzenie `close`: przy martwym łączu przeglądarka daje
       // je dopiero po własnym limicie, a wiemy już wszystko.
       this.onClosed()
-      this.socket.close()
+      this.close()
       return
     }
     this.heardFromServer = false
@@ -199,7 +199,9 @@ export class SignalingClient {
     this.send({ type: 'signal', to, payload })
   }
 
+  /** Samo zamknięcie gniazda reszta widziałaby po 10–20 s, tyle trzyma je pośrednik Rendera. */
   close(): void {
+    if (this.socket.readyState === WebSocket.OPEN) this.send({ type: 'leave' })
     this.socket.close()
   }
 

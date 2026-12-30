@@ -43,6 +43,26 @@ test('rozłączenie peera powiadamia resztę pokoju', async () => {
   expect(message).toEqual({ type: 'peer-left', peerId: viewerId })
 })
 
+test('kto mówi, że wychodzi, znika od razu, choć jego gniazdo jest jeszcze otwarte', async () => {
+  // Za pośrednikiem Rendera zamknięcie gniazda dochodzi do serwera po 10–20 s.
+  const viewer = await connect()
+  await join(viewer, ROOM_A)
+  const streamer = await connect()
+  const streamerId = await join(streamer, ROOM_A)
+  await viewer.next() // peer-joined
+  streamer.send({ type: 'start-stream', kind: 'screen' })
+  await viewer.next() // stream-started
+
+  streamer.send({ type: 'leave' })
+
+  expect(await viewer.next()).toEqual({
+    type: 'stream-stopped',
+    peerId: streamerId,
+    kind: 'screen'
+  })
+  expect(await viewer.next()).toEqual({ type: 'peer-left', peerId: streamerId })
+})
+
 test('rozłączony peer znika z listy widzianej przez kolejnych dołączających', async () => {
   const first = await connect()
   await join(first, ROOM_A)

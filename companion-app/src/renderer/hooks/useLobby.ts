@@ -278,7 +278,11 @@ export function useLobby(options: LaunchOptions, apiKeyVersion = 0): Lobby {
       }
     )
 
+    // Zamknięcie i przeładowanie okna nie odmontowuje Reacta.
+    window.addEventListener('pagehide', leave)
+
     return () => {
+      window.removeEventListener('pagehide', leave)
       leave()
       sessionRef.current?.dispose()
       sessionRef.current = null

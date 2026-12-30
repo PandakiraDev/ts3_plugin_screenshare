@@ -317,6 +317,22 @@ test('zgłoszenie na zerwanym połączeniu kończy się od razu, zamiast wisieć
   await expect(client.stopStream('screen')).resolves.toBeUndefined()
 })
 
+test('zamykając połączenie, klient mówi serwerowi, że wychodzi', async () => {
+  // Samo zamknięcie gniazda dochodzi przez pośrednika Rendera dopiero po 10–20 s.
+  const recorder = new WebSocketServer({ port: 0 })
+  await new Promise((resolve) => recorder.once('listening', resolve))
+  const received = new Promise<string>((resolve) =>
+    recorder.on('connection', (socket) => socket.on('message', (raw) => resolve(String(raw))))
+  )
+  try {
+    const url = `ws://127.0.0.1:${(recorder.address() as AddressInfo).port}`
+    ;(await SignalingClient.connect(url)).close()
+    expect(await Promise.race([received, settle(1_000)])).toBe('{"type":"leave"}')
+  } finally {
+    recorder.close()
+  }
+})
+
 test('zerwanie w trakcie zatrzymywania transmisji też je kończy', async () => {
   const silent = await serverSilentAfterJoin()
   try {
