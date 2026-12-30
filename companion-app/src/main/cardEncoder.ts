@@ -1,14 +1,36 @@
 import { ipcMain, WebContentsView, type WebContents } from 'electron'
+import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { IPC_CARD_ENCODES } from '@shared/ipc'
+
+/** Plik istnieje, gdy karta kodowała przy ostatnim sprawdzeniu. */
+const markerPath = (userDataPath: string): string => join(userDataPath, 'card-encodes.txt')
+
+export function cardEncodedLastTime(userDataPath: string): boolean {
+  return existsSync(markerPath(userDataPath))
+}
+
+function rememberCard(userDataPath: string, encodes: boolean): void {
+  try {
+    if (encodes) writeFileSync(markerPath(userDataPath), '')
+    else rmSync(markerPath(userDataPath), { force: true })
+  } catch {
+    // Obraz idzie i bez tego, najwyżej następnym razem wolniej.
+  }
+}
 
 let running: Promise<boolean | string> | null = null
 
-export function registerCardEncoder(): void {
+export function registerCardEncoder(userDataPath: string): void {
   ipcMain.handle(IPC_CARD_ENCODES, () => {
     // Kilku widzów na starcie to kilka pytań naraz, a karta ma limit koderów.
     running ??= check()
       // Odrzucenie doszłoby do okna owinięte komunikatem Electrona.
       .catch((err: Error) => err.message)
+      .then((answer) => {
+        rememberCard(userDataPath, answer === true)
+        return answer
+      })
       .finally(() => {
         running = null
       })

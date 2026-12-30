@@ -7,6 +7,7 @@ import type { GpuCard } from '@shared/gpuInfo'
 import type { LogEntry } from '@shared/lobbyLog'
 import type { Settings, SettingsSnapshot } from '@shared/settings'
 import {
+  FAST_CAPTURE_ARG,
   IPC_AUDIO_PORT,
   IPC_AUDIO_START,
   IPC_AUDIO_STOP,
@@ -44,6 +45,7 @@ ipcRenderer.on(IPC_AUDIO_PORT, (event) => {
  * `desktopCapturer` (contextIsolation), więc listę źródeł dostaje przez IPC.
  */
 const api = {
+  fastCapture: process.argv.includes(FAST_CAPTURE_ARG),
   getSources: (): Promise<CaptureSource[]> => ipcRenderer.invoke(IPC_GET_SOURCES),
   getLaunch: (): Promise<LaunchParseResult> => ipcRenderer.invoke(IPC_GET_LAUNCH),
   setCaptureTarget: (target: { sourceId: string; withAudio: boolean }): Promise<void> =>

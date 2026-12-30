@@ -13,12 +13,19 @@ Ekran koduje karta (H.264), kamera zostaje przy VP8 na procesorze. Powody i decy
 źródło, 60 FPS w ustawieniach, jeden widz, RTX 4070, 1–3 próby na przemian ze starą
 wersją. „Rdzenie” to procesor całej aplikacji nadającego:
 
-| okno → wysyłane | 0.3.6: VP8 na procesorze | teraz: H.264 na karcie |
-|---|---|---|
-| 1080p → 1080p | start 15–37 kl/s, potem 40; 0,94 rdzenia | 56 kl/s od startu; 0,49 rdzenia |
-| 1440p → 1080p | start 17–31, potem 47; 1,15 | 51 od startu; 0,59 |
-| 4K → 1080p | start 17–30, potem 32; 1,16 | 31–40 od startu; 0,82 |
-| 4K → 4K | 5–9, potem 6; 1,15 | 30–33 od startu; 1,03 |
+| okno → wysyłane | 0.3.6: VP8 na procesorze | H.264 na karcie | i klatki zostają w karcie |
+|---|---|---|---|
+| 1080p → 1080p | start 15–37 kl/s, potem 40; 0,94 rdzenia | 56 kl/s od startu; 0,49 rdzenia | 57; 0,29 |
+| 1440p → 1080p | start 17–31, potem 47; 1,15 | 51 od startu; 0,59 | 53; 0,34 |
+| 4K → 1080p | start 17–30, potem 32; 1,16 | 31–40 od startu; 0,82 | 51–57; 0,41 |
+| 4K → 4K | 5–9, potem 6; 1,15 | 30–33 od startu; 1,03 | 50; 0,52 |
+
+**Ostatnia kolumna działa od drugiego uruchomienia.** To funkcja Chromium
+`WebRtcAllowWgcUsingTexture` (Windows 11 24H2 lub nowszy), którą włącza się tylko przed
+startem okna. Awaria procesu graficznego kończy w niej udostępnianie, więc dostają ją
+tylko karty, które już kodowały. Pamięta o tym plik `card-encodes.txt` w danych aplikacji:
+powstaje, gdy ktoś ogląda udostępniany ekran i karta koduje, a znika, gdy karta zawiedzie.
+Koszt: przy oknie 4K ok. 0,3–0,4 GB więcej pamięci karty, jej obciążenie bez zmian.
 
 To samo porównanie dla okna 1080p z tekstem, po dwie próby. O ile widz jest z tyłu:
 
@@ -52,22 +59,34 @@ AV1 i VP9 kodował wtedy procesor i żadna flaga tego nie zmieniała.
   (`MediaFoundationUseSWBRCForH264Desktop`) karta robi z nieruchomego tekstu klatki po
   0,7 MB i widz jest do 2 s z tyłu. Dlatego ekran z karty dostaje `motion`, a rozdzielczości
   pilnuje `maintain-resolution`.
+- **Nieparzysty rozmiar okna wywraca okno aplikacji**, gdy klatki zostają w karcie
+  (0xC0000005, np. 1920×1081), a inne takie rozmiary koduje procesor. Dlatego
+  `evenFrames.ts` ucina nieparzysty piksel, zanim klatka dojdzie do WebRTC. Ta sama droga
+  prostuje kolory VP8, które wzięte prosto z przechwytywania są przekłamane (do 20/255).
+- **Ścieżka złożona w JS nie powtarza klatek.** Bez powtórek widz, który wszedł na
+  nieruchome okno, ma czarny kafelek. Kopię klatki nadajnik wyrzuca, więc ostatnia jest
+  co sekundę rysowana od nowa.
+- **Restart sterownika karty kończy udostępnianie** z komunikatem i trzeba kliknąć jeszcze
+  raz. Automatyczne wznowienie w 3 z 6 prób zostawiało 1 kl/s aż do zamknięcia aplikacji.
 - **Skrócenie kolejki wysyłania ekranu (`WebRTC-ProbingScreenshareBwe`) też usuwa to
   opóźnienie, ale zapycha łącze:** przy 10 Mb/s głos czeka do 0,3 s i giną pakiety.
 
 **Co zostało:**
 
-- **Prawdziwa gra na pełnym ekranie, AMD i Intel.** Nie sprawdzone. Kolumna „koder”
-  w tabeli pod `Ctrl+Shift+D` powie, czy u kogoś koduje karta.
-- **Okna 4K.** Koder nadąża, ale samo przechwytywanie oddaje 31–47 kl/s, bo kopiuje
-  każdą klatkę przez procesor. Funkcja Chromium `WebRtcAllowWgcUsingTexture` tego nie
-  robi (4K → 4K: 57 kl/s, 0,53 rdzenia), ale jest domyślnie wyłączona, a przy VP8
-  przekłamuje kolory (do 20/255). Włączać dopiero, gdy wiadomo, że karta koduje.
-  `ZeroCopyDesktopCapture` odpada: z koderem karty obraz nie dochodzi wcale.
+- **AMD, Intel, cały monitor i HDR.** Nie sprawdzone. Kolumna „koder” w tabeli pod
+  `Ctrl+Shift+D` powie, czy u kogoś koduje karta. Prawdziwa gra w 4K na RTX 4070 miała
+  37 kl/s, zanim klatki zaczęły zostawać w karcie.
+- **Zminimalizowane okno aplikacji:** Windows 11 spowalnia mu zegary (5 ms trwa 15 ms)
+  i udostępnianie spada do ok. 32 kl/s, we wcześniejszych wersjach tak samo. Pomaga jedno
+  wywołanie w procesie głównym (32 → 57 kl/s): `SetProcessInformation`,
+  `ProcessPowerThrottling`, `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION` na 0.
+  Trzeba je dopisać do modułu natywnego.
 - **AV1 na karcie.** Lepszy obraz przy tym samym łączu, ale tylko na nowych kartach
   i w Chromium na Windows domyślnie wyłączone. H.264 i tak musi zostać jako zapas.
 - **Po każdym podniesieniu Electrona** zmierzyć od nowa płynność w 1080p i 4K, opóźnienie
   przy tekście oraz kolory u widza przy źródle większym niż wybrana rozdzielczość.
+  Udostępnić też okno 1920×1081: jeśli Chromium samo włączy tę funkcję, `fastCapture`
+  będzie fałszem, nikt nie utnie nieparzystego piksela i okno aplikacji padnie.
 
 **ZMIERZONE (zadanie 9) — obciążenie przy ekranie i kamerze naraz.** To była
 jedyna odłożona niewiadoma, od której zależało, czy w ogóle wracać do tematu:

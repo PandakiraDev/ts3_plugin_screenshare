@@ -266,7 +266,9 @@ export function readSystemStats(): SystemStats {
   let memoryKb = 0
   for (const entry of app.getAppMetrics()) {
     cpuPercent += entry.cpu?.percentCPUUsage ?? 0
-    memoryKb += entry.memory?.workingSetSize ?? 0
+    // Nie `workingSetSize`: wlicza każdemu procesowi wspólne strony programu,
+    // więc od Electrona 45 suma pokazywała 2 GB zamiast ok. 0,6.
+    memoryKb += entry.memory?.privateBytes ?? 0
   }
   return { cpuPercent, memoryMb: memoryKb / 1024, gpu: latestGpu() }
 }

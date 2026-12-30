@@ -2,6 +2,7 @@ import { app, BrowserWindow, desktopCapturer, ipcMain, screen, session } from 'e
 import { join } from 'path'
 import type { CaptureSource, SourceType } from '@shared/types'
 import {
+  FAST_CAPTURE_ARG,
   IPC_GET_API_KEY,
   IPC_GET_LAUNCH,
   IPC_GET_SETTINGS,
@@ -14,9 +15,10 @@ import {
 } from '@shared/ipc'
 import { settingsFromUnknown, type SettingsSnapshot } from '@shared/settings'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { release } from 'node:os'
 import { parseLaunchArgs, replacesLaunch, type LaunchParseResult } from '@shared/cli'
 import { registerAppAudio } from './audio'
-import { registerCardEncoder } from './cardEncoder'
+import { cardEncodedLastTime, registerCardEncoder } from './cardEncoder'
 import { isLogEntry } from '@shared/lobbyLog'
 import { registerDiagnostics, setRecordToDisk } from './diagnosticsRecorder'
 import { createLobbyLog, createLobbyLogAppender, diagnosticsDirectory } from './lobbyLog'
@@ -35,6 +37,17 @@ let launch: LaunchParseResult = parseLaunchArgs(process.argv.slice(1))
  * Blokada jest per katalog profilu, więc `--user-data-dir` dalej daje osobne okna.
  */
 if (!app.requestSingleInstanceLock()) app.exit()
+
+/*
+ * Klatki zostają w karcie, zamiast iść przez procesor: okno 4K ma ok. 55 kl/s
+ * zamiast 35 i kosztuje połowę procesora. Awaria procesu graficznego kończy wtedy
+ * udostępnianie, więc tylko tam, gdzie karta już kodowała. Decyduje ostatnie
+ * sprawdzenie, bo włączyć to można tylko przed startem okna.
+ * Starszy Windows niż 11 24H2 (26100) i tak tego nie używa.
+ */
+const fastCapture =
+  Number(release().split('.')[2]) >= 26100 && cardEncodedLastTime(app.getPath('userData'))
+if (fastCapture) app.commandLine.appendSwitch('enable-features', 'WebRtcAllowWgcUsingTexture')
 
 app.on('second-instance', (_event, argv) => {
   const window = BrowserWindow.getAllWindows()[0]
@@ -74,7 +87,8 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       // Okno dekoduje obraz przysłany przez innych, więc ma chodzić w piaskownicy.
-      sandbox: true
+      sandbox: true,
+      additionalArguments: fastCapture ? [FAST_CAPTURE_ARG] : []
     }
   })
 
@@ -189,7 +203,7 @@ app.whenReady().then(() => {
     writeFileSync(apiKeyPath(), String(key).trim(), 'utf8')
   })
   registerAppAudio()
-  registerCardEncoder()
+  registerCardEncoder(app.getPath('userData'))
   /*
    * Podgląd diagnostyki rejestruje się bezwarunkowo — pasek zużycia i panel
    * należą od 0.3.4 do każdego. Z ustawień bierzemy WYŁĄCZNIE zapis na dysk:

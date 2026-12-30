@@ -1,5 +1,8 @@
 /** Nazwy kanałów IPC — jedno miejsce, żeby main i preload nie rozjechały się literówką. */
 
+/** Argument okna: klatki okien zostają w karcie. Mówi o tym main, bo okno samo tego nie widzi. */
+export const FAST_CAPTURE_ARG = '--fast-capture'
+
 export const IPC_GET_SOURCES = 'sources:get'
 export const IPC_GET_LAUNCH = 'launch:get'
 /**

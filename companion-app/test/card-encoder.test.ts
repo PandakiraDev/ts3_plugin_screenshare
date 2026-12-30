@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { registerCardEncoder } from '../src/main/cardEncoder'
+import { cardEncodedLastTime, registerCardEncoder } from '../src/main/cardEncoder'
 import { cardEncodesH264 } from '../src/renderer/webrtc/cardEncoder'
 import { IPC_CARD_ENCODES } from '../src/shared/ipc'
 
@@ -83,12 +86,15 @@ class FakeEncoder {
   }
 }
 
+let workDir: string
+
 beforeEach(() => {
+  workDir = mkdtempSync(join(tmpdir(), 'card-'))
   supported = true
   mode = 'packet'
   encoders.length = 0
   pages.length = 0
-  registerCardEncoder()
+  registerCardEncoder(workDir)
   vi.stubGlobal('window', {
     companion: { cardEncodesH264: async () => handlers.get(IPC_CARD_ENCODES)?.() }
   })
@@ -97,6 +103,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  rmSync(workDir, { recursive: true, force: true })
 })
 
 test('karta, która oddała paczkę, koduje', async () => {
@@ -144,5 +151,25 @@ test('po awarii następne pytanie sprawdza kartę od nowa', async () => {
   mode = 'error'
   await expect(cardEncodesH264()).rejects.toThrow()
   mode = 'packet'
+  await expect(cardEncodesH264()).resolves.toBe(true)
+})
+
+test('następne uruchomienie wie, czy karta ostatnio kodowała', async () => {
+  // Od tego zależy szybsze przechwytywanie, które nie przeżywa awarii procesu graficznego.
+  expect(cardEncodedLastTime(workDir)).toBe(false)
+  await cardEncodesH264()
+  expect(cardEncodedLastTime(workDir)).toBe(true)
+  mode = 'error'
+  await expect(cardEncodesH264()).rejects.toThrow()
+  expect(cardEncodedLastTime(workDir)).toBe(false)
+  mode = 'packet'
+  await cardEncodesH264()
+  supported = false
+  await cardEncodesH264()
+  expect(cardEncodedLastTime(workDir)).toBe(false)
+})
+
+test('nieudany zapis na dysku nie psuje sprawdzenia karty', async () => {
+  rmSync(workDir, { recursive: true, force: true })
   await expect(cardEncodesH264()).resolves.toBe(true)
 })
