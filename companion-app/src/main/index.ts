@@ -16,6 +16,7 @@ import { settingsFromUnknown, type SettingsSnapshot } from '@shared/settings'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseLaunchArgs, replacesLaunch, type LaunchParseResult } from '@shared/cli'
 import { registerAppAudio } from './audio'
+import { registerCardEncoder } from './cardEncoder'
 import { isLogEntry } from '@shared/lobbyLog'
 import { registerDiagnostics, setRecordToDisk } from './diagnosticsRecorder'
 import { createLobbyLog, createLobbyLogAppender, diagnosticsDirectory } from './lobbyLog'
@@ -188,6 +189,7 @@ app.whenReady().then(() => {
     writeFileSync(apiKeyPath(), String(key).trim(), 'utf8')
   })
   registerAppAudio()
+  registerCardEncoder()
   /*
    * Podgląd diagnostyki rejestruje się bezwarunkowo — pasek zużycia i panel
    * należą od 0.3.4 do każdego. Z ustawień bierzemy WYŁĄCZNIE zapis na dysk:
@@ -290,7 +292,8 @@ app.whenReady().then(() => {
   session.defaultSession.setDisplayMediaRequestHandler(
     (_request, callback) => {
       void desktopCapturer
-        .getSources({ types: ['screen', 'window'] })
+        // Zerowy rozmiar wyłącza miniatury: tu potrzebujemy tylko identyfikatorów.
+        .getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })
         // Bez odpowiedzi okno czekałoby na źródło w nieskończoność.
         .catch(() => [])
         .then((sources) => {

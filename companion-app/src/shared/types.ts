@@ -31,7 +31,7 @@ export interface CaptureSource {
   appIconDataUrl: string | null
 }
 
-/** Presety rozdzielczości; 'source' = natywna rozdzielczość źródła (bez skalowania). */
+/** Presety rozdzielczości; 'source' = natywna rozdzielczość źródła, do 4K. */
 export type ResolutionPreset = '720p' | '1080p' | '1440p' | 'source'
 
 export type FpsPreset = 30 | 60
@@ -66,15 +66,16 @@ export const DEFAULT_QUALITY: QualitySettings = {
   shareAudio: false
 }
 
-/** Wymiary w pikselach dla presetu; null dla 'source' (brak ograniczenia). */
-export const RESOLUTION_DIMENSIONS: Record<
-  ResolutionPreset,
-  { width: number; height: number } | null
-> = {
+/**
+ * Największy obraz, jaki preset wysyła, w pikselach. Dla 'source' granicą jest
+ * koder: szerszego niż 3840 karta nie przyjmie, a procesor daje wtedy ok. 4 kl/s.
+ * Kwadrat, żeby pionowy monitor 4K dalej szedł w pełnym rozmiarze.
+ */
+export const RESOLUTION_DIMENSIONS: Record<ResolutionPreset, { width: number; height: number }> = {
   '720p': { width: 1280, height: 720 },
   '1080p': { width: 1920, height: 1080 },
   '1440p': { width: 2560, height: 1440 },
-  source: null
+  source: { width: 3840, height: 3840 }
 }
 
 /** Presety rozdzielczości kamery. Bez 'source' i '1440p' — kamery internetowe ich nie mają. */

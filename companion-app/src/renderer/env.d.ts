@@ -20,6 +20,11 @@ declare global {
     constructor(init: { kind: 'audio' | 'video' })
     readonly writable: WritableStream<AudioData>
   }
+
+  /** Chromium to ma, a typy DOM w TypeScripcie 5.7 jeszcze nie. */
+  interface RTCRtpEncodingParameters {
+    scaleResolutionDownTo?: { maxWidth: number; maxHeight: number }
+  }
 }
 
 export {}

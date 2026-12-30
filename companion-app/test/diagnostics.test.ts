@@ -176,6 +176,8 @@ function inbound(overrides: Partial<StreamStats> = {}): StreamStats {
     framesSent: null,
     bytes: 0,
     qualityLimitationReason: null,
+    codec: null,
+    engine: null,
     ...overrides
   }
 }
@@ -319,7 +321,9 @@ test('każde pole bierze dane ze swojego licznika, nie z sąsiedniego', () => {
     framesEncoded: 0,
     framesSent: 0,
     bytes: 0,
-    qualityLimitationReason: null
+    qualityLimitationReason: null,
+    codec: null,
+    engine: null
   }
   const next: StreamStats = {
     ...previous,
@@ -695,7 +699,9 @@ test('wpis strumienia przed odczytem RTP nie ma ani jednego zera', () => {
     framesEncoded: null,
     framesSent: null,
     bytes: null,
-    qualityLimitationReason: null
+    qualityLimitationReason: null,
+    codec: null,
+    engine: null
   })
 })
 

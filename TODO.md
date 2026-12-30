@@ -4,110 +4,75 @@ Rzeczy odłożone świadomie, z ustaleniami potrzebnymi do podjęcia tematu.
 
 ---
 
-## 1. Kodowanie na GPU (AV1/VP9) — niedokończone śledztwo
+## 1. Kodowanie na karcie graficznej — ekran gotowy, co zostało
 
-**Problem:** obraz koduje programowy VP8 (`libvpx`), co zjada CPU.
+Ekran koduje karta (H.264), kamera zostaje przy VP8 na procesorze. Powody i decyzje:
+[projekt](docs/superpowers/specs/2026-12-30-kodowanie-na-karcie-design.md).
 
-> **Uwaga — zdanie poniżej było nieaktualne.** Pierwotnie stało tu „przy 1080p60
-> daje to 40–55 fps zamiast 60". Pomiar z 2026-08-07 (patrz ZMIERZONE niżej)
-> pokazał **57 kl/s** przy `qualityLimitationReason: none`, i to przy
-> jednoczesnym nadawaniu ekranu i kamery. Skąd pochodziła stara obserwacja —
-> inny sprzęt czy stan sprzed wprowadzenia jawnego `maxBitrate` — nie
-> sprawdziliśmy. Nie traktować „40–55 fps" jako faktu.
+**ZMIERZONE 2026-12-30** — spakowana aplikacja, prawdziwe okno z ruchomą sceną jako
+źródło, 60 FPS w ustawieniach, jeden widz, RTX 4070, 1–3 próby na przemian ze starą
+wersją. „Rdzenie” to procesor całej aplikacji nadającego:
 
-> **Electron 45 zmienił odpowiedź (2026-12-30, Chromium 156, ta sama maszyna).**
-> Ustalenia niżej pochodzą z Electrona 33. Teraz `setCodecPreferences` przyjmuje
-> w WebRTC H.264 i H.265, a oba koduje karta (`MediaFoundationVideoEncodeAccelerator`,
-> NVIDIA): 4–6 ms na klatkę szumu 1080p wobec ~12 ms dla VP8. AV1 też daje się
-> wybrać, ale w WebRTC koduje go procesor (`libaom`), choć WebCodecs ma dla niego
-> sprzęt. Domyślnie dalej wygrywa VP8 z `libvpx`, więc bez zmiany w kodzie
-> aplikacja nic z tego nie ma. „Nie” dla H.264 w tabeli niżej to też wina pytania:
-> `avc1.42001f` w `kodeki.mjs` to poziom 3.1, który nie obejmuje 1080p.
+| okno → wysyłane | 0.3.6: VP8 na procesorze | teraz: H.264 na karcie |
+|---|---|---|
+| 1080p → 1080p | start 15–37 kl/s, potem 40; 0,94 rdzenia | 56 kl/s od startu; 0,49 rdzenia |
+| 1440p → 1080p | start 17–31, potem 47; 1,15 | 51 od startu; 0,59 |
+| 4K → 1080p | start 17–30, potem 32; 1,16 | 31–40 od startu; 0,82 |
+| 4K → 4K | 5–9, potem 6; 1,15 | 30–33 od startu; 1,03 |
 
-**Co już wiadomo:**
+To samo porównanie dla okna 1080p z tekstem, po dwie próby. O ile widz jest z tyłu:
 
-- GPU jest sprawne: `app.getGPUFeatureStatus()` → `video_encode = enabled`,
-  RTX 4070 przez D3D11. (Uwaga: bez otwartego okna ten odczyt kłamie i pokazuje
-  `disabled_software` — trzeba mierzyć z `BrowserWindow`.)
-- **H.264 odpada.** `setCodecPreferences` z listy `RTCRtpSender.getCapabilities`
-  rzuca `InvalidModificationError: invalid codec with name "H264"`. Electron
-  potrafi H.264 dekodować, ale nie kodować.
-- **Lista odbiorcza działa.** `RTCRtpReceiver.getCapabilities('video')` przechodzi
-  przez `setCodecPreferences` bez wyjątku — to jest właściwa droga.
-- W pętli lokalnej (dwa `RTCPeerConnection` w jednym oknie) **AV1 i VP9 negocjują
-  się poprawnie** i trzymają 1920×1080 przy ~58–60 fps.
+| co robi nadający | 0.3.6 | teraz |
+|---|---|---|
+| klika | 0,07–1,2 s, najgorzej 3,3 s | 0,05–0,13 s, najgorzej 0,14 s |
+| przewija przez 6 s | 1,9 s | 0,06 s |
+| zmienia całą stronę | 0,44 s | 0,19 s |
+| ciągnie ramkę okna | 1,9 s | 0,07 s |
+| kończy przewijanie | rozmazane jeszcze ok. 2 s | ostre od razu |
 
-**ZMIERZONE 2026-10-19 — sprzętowego kodera NIE MA i żadna flaga go nie otwiera.**
+Koszt na wolnym łączu, zmierzony na emulatorze: przy 10 Mb/s ciągnięcie ramki
+udostępnianego okna opóźnia głos w TeamSpeaku do 0,3 s, dopóki trwa. Przy 5 Mb/s start gry
+potrafi go przez kilkanaście sekund opóźniać do 0,2 s (0.3.6: do 0,08 s), potem jest tak
+samo jak w 0.3.6.
 
-To zamyka pierwszą z dwóch niewiadomych poniżej i **unieważnia „Nagrodę”** w jej
-dotychczasowym brzmieniu.
+**Dlaczego pierwsza próba nie wyszła:** Electron 33 nie umiał wysyłać H.264
+(`InvalidModificationError`), a `try/catch` połykał błąd, więc wyglądało, że działa.
+AV1 i VP9 kodował wtedy procesor i żadna flaga tego nie zmieniała.
 
-*Metoda* (`companion-app/scripts/kodeki.mjs`, zostawiony w repozytorium):
-WebCodecs, nie `RTCPeerConnection` — w pętli zwrotnej szacowanie pasma zagłodziło
-VP8 i VP9 do 8–9 klatek na 8 sekund i czasy były nieporównywalne. WebCodecs nie
-ma ani szacowania pasma, ani negocjacji. Materiał to **szum**, nie prostokąty na
-gładkim tle: te drugie kompresują się trywialnie i zaniżały czas klatki o połowę.
+**Pułapki, na których łatwo stracić dzień:**
 
-*Wynik* — `VideoEncoder.isConfigSupported` z `hardwareAcceleration:
-'prefer-hardware'`, 1920×1080\@60, Electron 33.4.11 / Chromium 130.0.6723.191:
+- **Przeglądarka mówi, że karta koduje, a karta milczy** (zgłaszane na AMD). Dlatego
+  przed ofertą karta dostaje prawdziwe klatki, i to w osobnym procesie: koder, który
+  zawisł przy uruchamianiu, zatrzymuje w swoim oknie całe przechwytywanie.
+- **Chromium, zmniejszając obraz przy przechwytywaniu, gubi opis kolorów.** VP8 to nie
+  szkodzi, a H.264 bez opisu widz czyta w innym standardzie (różnica do 18/255).
+  Dlatego źródło bierzemy w pełnym rozmiarze, a zmniejsza je nadajnik.
+- **Podpowiedź `detail` nie pasuje do karty.** Chromium ogranicza wtedy jakość tak, że
+  gra idzie raz w 60, raz w 5 kl/s. Po wyłączeniu tego limitu
+  (`MediaFoundationUseSWBRCForH264Desktop`) karta robi z nieruchomego tekstu klatki po
+  0,7 MB i widz jest do 2 s z tyłu. Dlatego ekran z karty dostaje `motion`, a rozdzielczości
+  pilnuje `maintain-resolution`.
+- **Skrócenie kolejki wysyłania ekranu (`WebRTC-ProbingScreenshareBwe`) też usuwa to
+  opóźnienie, ale zapycha łącze:** przy 10 Mb/s głos czeka do 0,3 s i giną pakiety.
 
-| kodek | sprzętowo | programowo | ms/klatkę | sufit fps |
-|---|---|---|---|---|
-| AV1 | **nie** | tak | 7,58 | 132 |
-| VP9 | **nie** | tak | 8,91 | 112 |
-| VP8 | **nie** | tak | 11,46 | 87 |
-| H.264 | nie | **nie** | — | — |
+**Co zostało:**
 
-Sprawdzone też **sześć zestawów flag** uruchomienia (`--ignore-gpu-blocklist`,
-`--disable-gpu-driver-bug-workarounds`, `--enable-features=MediaFoundationAsyncH264Encoding`
-i ich kombinacje): **wszędzie „nie”, dla wszystkich czterech kodeków.**
-
-Dwa wnioski, które zmieniają ocenę tematu:
-
-1. **Nie chodzi o licencje.** VP8, VP9 i AV1 nie są kodekami własnościowymi, a dla
-   nich też nie ma sprzętu. Budowanie Electrona z `proprietary_codecs` niczego
-   więc nie odblokuje — problem jest szerszy niż H.264.
-2. **Została nagroda mniejsza, ale realna: AV1 jest o ~34% tańszy na klatkę od
-   VP8** (7,58 kontra 11,46 ms), a VP9 o ~22%. Przy 1080p60 to różnica między
-   ~69% rdzenia (VP8) i ~46% (AV1) na samo kodowanie. Do tego AV1 jest wydajniejszy
-   bitrate'owo — w pętli WebRTC utrzymał 1080p tam, gdzie VP8 zjechał do 480×270.
-
-*Zastrzeżenia, żeby nie sprzedać tego za więcej, niż jest:* WebCodecs i WebRTC mają
-**osobne fabryki koderów**, więc 34% zmierzone w WebCodecs może w ścieżce WebRTC
-wyjść inaczej. Szum to materiał najtrudniejszy z możliwych, więc bezwzględne
-milisekundy są pesymistyczne — użyteczne są **proporcje**. Wersja Chromium nie jest
-przeszkądą (130.0.6723.191 jest powyżej progu 130.0.6703.0, od którego sprzętowe
-kodowanie w WebCodecs jest w ogóle możliwe), ale **limity zdjęto dopiero w 131** —
-więc podniesienie Electrona jest jedyną nietkniętą dźwignią i da się ją sprawdzić
-tym samym skryptem w dziesięć minut.
-
-*Pułapka pomiarowa warta zapamiętania:* `hardwareAcceleration` przyjmuje
-`no-preference`, `prefer-hardware` i `prefer-software`. **`require-hardware` nie
-istnieje** i cicho wywala całą probę — na tym zginęła jedna runda pomiaru.
-
-**Czego NIE wiadomo:**
-
-- ~~Czy AV1/VP9 trafiają na koder sprzętowy.~~ **Odpowiedziane wyżej: nie, i żadna
-  flaga tego nie zmienia.**
-- Dlaczego preferencja kodeka **nie zadziałała w spakowanej aplikacji** — mimo
-  ustawienia AV1/VP9 nadal negocjowało się VP8 z `libvpx`. Kod eksperymentalny
-  został wycofany. **To jest teraz JEDYNY blokujacy nieznany** — i warto go podjąć,
-  bo nagroda (te ~34% CPU) nadal istnieje, tylko jest mniejsza, niż zakładano.
-
-**Od czego zacząć:** sprawdzić, czy funkcja ustawiająca preferencje w ogóle się
-wykonuje w zbudowanej wersji (log do konsoli renderera + `read_console_messages`).
-Dopiero potem mierzyć `encoderImplementation` przez `npm run e2e:fps`.
-
-**Nagroda — SPROSTOWANA 2026-10-19.** Pierwotnie stało tu: „RTX 4070 ma sprzętowy
-koder AV1; jeśli Chromium go użyje, obciążenie CPU spada bez straty jakości”.
-**Chromium go nie używa i nie da się go do tego namówić flagą** (pomiar wyżej).
-Karta ten koder ma — tylko ten build Electrona go nie wystawia. Nagroda, jaka
-została, to różnica między programowym AV1 i programowym VP8: ~34% czasu kodowania
-na klatkę.
+- **Prawdziwa gra na pełnym ekranie, AMD i Intel.** Nie sprawdzone. Kolumna „koder”
+  w tabeli pod `Ctrl+Shift+D` powie, czy u kogoś koduje karta.
+- **Okna 4K.** Koder nadąża, ale samo przechwytywanie oddaje 31–47 kl/s, bo kopiuje
+  każdą klatkę przez procesor. Funkcja Chromium `WebRtcAllowWgcUsingTexture` tego nie
+  robi (4K → 4K: 57 kl/s, 0,53 rdzenia), ale jest domyślnie wyłączona, a przy VP8
+  przekłamuje kolory (do 20/255). Włączać dopiero, gdy wiadomo, że karta koduje.
+  `ZeroCopyDesktopCapture` odpada: z koderem karty obraz nie dochodzi wcale.
+- **AV1 na karcie.** Lepszy obraz przy tym samym łączu, ale tylko na nowych kartach
+  i w Chromium na Windows domyślnie wyłączone. H.264 i tak musi zostać jako zapas.
+- **Po każdym podniesieniu Electrona** zmierzyć od nowa płynność w 1080p i 4K, opóźnienie
+  przy tekście oraz kolory u widza przy źródle większym niż wybrana rozdzielczość.
 
 **ZMIERZONE (zadanie 9) — obciążenie przy ekranie i kamerze naraz.** To była
 jedyna odłożona niewiadoma, od której zależało, czy w ogóle wracać do tematu:
 czy VP8/libvpx jest *realnym* wąskim gardłem, czy tylko podejrzeniem bez dowodu.
+Pomiar jest **sprzed przejścia ekranu na kartę**: dziś dotyczy już tylko kamery.
 
 *Metoda* (skrypt `companion-app/e2e/obciazenie.mjs`, `npm run e2e:obciazenie`
 w `companion-app`): jeden nadawca (A, ekran + kamera) i jeden odbiorca (B) w
@@ -117,8 +82,9 @@ fizyczna niepotrzebna: `--use-fake-device-for-media-stream` (Uwaga: atrapa
 oddaje ~20 kl/s niezależnie od żądanego FPS — to pułap ŹRÓDŁA, nie kodera;
 `framesPerSecond` kamery w wynikach poniżej NIE świadczy o wydajności kodera).
 Ekran i kamera to dwa niezależne `RTCPeerConnection` (`connectionKey`) —
-rozróżnione po `track.contentHint` (`'detail'` = ekran, `'motion'` = kamera;
-ustawiane w `hintContent()`), NIE po rozdzielczości, bo w wariancie 2 obie
+rozróżnione po `degradationPreference` (`maintain-resolution` = ekran,
+`maintain-framerate` = kamera; ustawiane w `applyEncoding()`), NIE po
+rozdzielczości, bo w wariancie 2 obie
 ścieżki mają 1920×1080. Po 20 s rozbiegu, w oknie 20 s: `getStats()` na
 połączeniach nadawcy (`encoderImplementation`, `framesPerSecond`,
 `qualityLimitationReason`) oraz CPU przez PowerShell —
@@ -162,8 +128,8 @@ słabszy sprzęt użytkownika (patrz "czego nie zmierzono").
   ale samo "programowy VP8 kosztuje ~1-1,5 wątku" to twardy fakt, nie domysł.
 - **Ekran nie traci FPS od dołożenia kamery**: 57 kl/s w OBU wariantach,
   `qualityLimitationReason: none` — na tej maszynie drugi strumień nie
-  odbija się na płynności pierwszego. To NIE potwierdza starej obserwacji z
-  góry tej sekcji ("40–55 fps zamiast 60") — możliwe, że pochodziła sprzed
+  odbija się na płynności pierwszego. To NIE potwierdza starej obserwacji
+  („40–55 fps zamiast 60”) — możliwe, że pochodziła sprzed
   wprowadzenia jawnego `maxBitrate`/`degradationPreference` w `session.ts`,
   albo z innego sprzętu; nie sprawdzaliśmy, która to przyczyna.
 - **Sufit `CAMERA_BITRATE_KBPS` przy 1080p60 rzeczywiście dusi rozdzielczość
@@ -197,17 +163,9 @@ słabszy sprzęt użytkownika (patrz "czego nie zmierzono").
   proces, nie procent z paska w Menedżerze Zadań, więc nie da się ich wprost
   porównać z tym, co pokazałby GUI.
 
-**WERDYKT:** na sprzęcie testowym VP8/libvpx NIE jest wąskim gardłem w sensie
-widocznej straty jakości — ekran trzyma 57 kl/s i `qualityLimitationReason:
-none` niezależnie od tego, co robi kamera. Koszt CPU jest realny (~1–1,5
-rdzenia) i rośnie z rozdzielczością kamery, ale na tej maszynie to margines,
-nie problem. **Nie ma tu uzasadnienia, żeby WRACAĆ do tematu kodowania GPU
-jako pilnego** — dotychczasowe dane (na tym sprzęcie) nie pokazują realnego
-cierpienia jakości ani duszenia się CPU. Jedyny scenariusz, w którym temat
-wracałby: zgłoszenia od użytkowników na słabszym sprzęcie o niskim FPS albo
-wysokim zużyciu CPU przy jednoczesnym ekranie i kamerze — a tego świadomie
-nie sprawdziliśmy (patrz wyżej). Do tego czasu temat zamknięty jako
-zdiagnozowany, ale niepriorytetowy.
+**Co z tego dalej obowiązuje:** koszt kamery i jej rozbieg przy 1080p60, bo kamera
+nadal idzie przez `libvpx`. Ekran liczy już karta, więc dawny werdykt („temat
+niepilny”) stracił znaczenie.
 
 ---
 

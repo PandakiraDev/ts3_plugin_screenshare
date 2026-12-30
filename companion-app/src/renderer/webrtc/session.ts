@@ -1,6 +1,12 @@
+import { cardCodecFirst, withStartBitrate } from '../../shared/codec'
 import type { StreamKind, StreamRef } from '../../shared/types'
-import { CAMERA_BITRATE_KBPS, DEFAULT_CAMERA_SETTINGS } from '../../shared/types'
+import {
+  CAMERA_BITRATE_KBPS,
+  DEFAULT_CAMERA_SETTINGS,
+  RESOLUTION_DIMENSIONS
+} from '../../shared/types'
 import { freezeDelta, type FreezeReport } from '../../shared/viewerQuality'
+import { cardEncodesH264 } from './cardEncoder'
 import {
   subscribePayload,
   type SubscribePayload,
@@ -71,6 +77,8 @@ export function viewerPeerIds(
 interface Quality {
   bitrateKbps: number
   maxFramerate: number
+  /** Kamera go nie ma: jej rozmiar ustala samo urządzenie. */
+  maxSize?: { width: number; height: number }
 }
 
 /**
@@ -80,7 +88,7 @@ interface Quality {
  * suwaka bitrate.
  */
 const DEFAULT_STREAM_QUALITY: Record<StreamKind, Quality> = {
-  screen: { bitrateKbps: 8000, maxFramerate: 60 },
+  screen: { bitrateKbps: 8000, maxFramerate: 60, maxSize: RESOLUTION_DIMENSIONS['1080p'] },
   camera: { bitrateKbps: CAMERA_BITRATE_KBPS, maxFramerate: DEFAULT_CAMERA_SETTINGS.fps }
 }
 
@@ -155,15 +163,12 @@ class CandidateBuffer {
 }
 
 /**
- * `detail` trzyma rozdzielczość i czytelność ekranu. Sprawdzony wariant
- * `motion` kazał koderowi bronić płynności kosztem obrazu i zbijał go do
- * 480×270 — przy udostępnianiu ekranu nie do użytku. Kamera to odwrotny
- * przypadek: twarz to ruch, nie drobny druk, więc dla niej `motion` jest
- * właściwym wyborem.
+ * Ekran liczony przez procesor dostaje `detail`, a ekran z karty
+ * (`preferCardCodec`) i kamera `motion`. Rozdzielczości ekranu pilnuje
+ * osobno `degradationPreference` w `applyEncoding`.
  */
-function hintContent(stream: MediaStream, kind: StreamKind): void {
-  const hint = kind === 'screen' ? 'detail' : 'motion'
-  for (const track of stream.getVideoTracks()) track.contentHint = hint
+function hintContent(stream: MediaStream | undefined, hint: 'detail' | 'motion'): void {
+  for (const track of stream?.getVideoTracks() ?? []) track.contentHint = hint
 }
 
 /** Jedno połączenie wraz z opisem tego, czego dotyczy — do odczytu statystyk. */
@@ -374,7 +379,7 @@ export class LobbySession {
   async startStream(stream: MediaStream, kind: StreamKind): Promise<void> {
     await this.signaling.startStream(kind)
     this.localStreams.set(kind, stream)
-    hintContent(stream, kind)
+    hintContent(stream, kind === 'screen' ? 'detail' : 'motion')
     for (const peerId of this.peers.keys()) void this.callPeer(peerId, kind)
   }
 
@@ -385,10 +390,12 @@ export class LobbySession {
    * Renegocjacja zbędna.
    */
   async replaceStream(next: MediaStream, kind: StreamKind): Promise<void> {
-    if (!this.localStreams.has(kind)) return
+    const previous = this.localStreams.get(kind)
+    if (!previous) return
     this.localStreams.set(kind, next)
-    hintContent(next, kind)
     const track = next.getVideoTracks()[0] ?? null
+    // Koder zostaje ten sam, więc podpowiedź też.
+    if (track) track.contentHint = previous.getVideoTracks()[0]?.contentHint ?? ''
     for (const peerId of this.peers.keys()) {
       const connection = this.outgoing.get(connectionKey(peerId, kind))
       if (!connection) continue
@@ -425,13 +432,9 @@ export class LobbySession {
    * pokaz slajdów zamiast obrazu z kamery. Dla ruchomego obrazu płynność
    * liczy się bardziej niż ostrość pojedynczej klatki.
    *
-   * Sufit płynności i zużycia CPU stawia koder: Chromium negocjuje VP8
-   * kodowany PROGRAMOWO (`libvpx`), mimo że GPU jest sprawne
-   * (`video_encode = enabled`, RTX 4070), bo NVENC nie koduje VP8.
-   *
-   * Od Electrona 45 `setCodecPreferences` przyjmuje H.264 i H.265, a oba
-   * koduje karta (w 33 rzucało `invalid codec with name "H264"`). Aplikacja
-   * jeszcze z tego nie korzysta — pomiary w TODO § 1.
+   * Sufit płynności i zużycia CPU stawia koder. Ekran koduje karta
+   * (`preferCardCodec`), a kamera i komputery bez kodera H.264 zostają przy
+   * VP8, które liczy procesor (`libvpx`), bo NVENC nie koduje VP8.
    */
   private async applyEncoding(sender: RTCRtpSender, kind: StreamKind): Promise<void> {
     const quality = this.quality.get(kind) ?? DEFAULT_STREAM_QUALITY[kind]
@@ -444,6 +447,10 @@ export class LobbySession {
     for (const encoding of parameters.encodings) {
       encoding.maxBitrate = quality.bitrateKbps * 1000
       encoding.maxFramerate = quality.maxFramerate
+      if (quality.maxSize) {
+        const { width: maxWidth, height: maxHeight } = quality.maxSize
+        encoding.scaleResolutionDownTo = { maxWidth, maxHeight }
+      }
     }
     parameters.degradationPreference = kind === 'screen' ? 'maintain-resolution' : 'maintain-framerate'
     try {
@@ -458,13 +465,18 @@ export class LobbySession {
   }
 
   /**
-   * Zmiana bitrate i limitu FPS w locie — bez zrywania połączeń i bez
-   * renegocjacji. Dotyczy JEDNEGO rodzaju strumienia: podniesienie jakości
+   * Zmiana bitrate, limitu FPS i rozdzielczości w locie — bez zrywania połączeń
+   * i bez renegocjacji. Dotyczy JEDNEGO rodzaju strumienia: podniesienie jakości
    * ekranu nie może ruszyć połączenia z kamerą, bo kamera ma własną
    * rozdzielczość i własny limit klatek.
    */
-  async setQuality(kind: StreamKind, bitrateKbps: number, maxFramerate: number): Promise<void> {
-    this.quality.set(kind, { bitrateKbps, maxFramerate })
+  async setQuality(
+    kind: StreamKind,
+    bitrateKbps: number,
+    maxFramerate: number,
+    maxSize?: Quality['maxSize']
+  ): Promise<void> {
+    this.quality.set(kind, { bitrateKbps, maxFramerate, maxSize })
     for (const peerId of this.peers.keys()) {
       const connection = this.outgoing.get(connectionKey(peerId, kind))
       const sender = connection?.getSenders().find((s) => s.track?.kind === 'video')
@@ -514,7 +526,8 @@ export class LobbySession {
    * po samej liście `peers`. Realnie chroni ścieżkę `subscribe`: prośba
    * o powrót przychodzi od widza, a ten mógł właśnie wyjść, a między tym
    * sprawdzeniem i wysyłką oferty stoją DWA `await` (`createOffer`
-   * i `setLocalDescription`) — okno na wyjście jest więc realne.
+   * i `setLocalDescription`) — okno na wyjście jest więc realne. Sprawdzenie
+   * karty trwa najdłużej, więc po nim patrzymy jeszcze raz.
    *
    * Oferta do nieobecnego zostawiłaby połączenie, którego nic już nie zamknie:
    * jego `peer-left` jest za nami.
@@ -530,6 +543,10 @@ export class LobbySession {
       return
     }
     const connection = this.createOutgoing(peerId, kind)
+    if (kind === 'screen') {
+      await this.preferCardCodec(connection)
+      if (this.outgoing.get(key) !== connection) return
+    }
     const offer = await connection.createOffer()
     await connection.setLocalDescription(offer)
     this.signaling.signal(peerId, {
@@ -538,6 +555,30 @@ export class LobbySession {
       owner: this.myPeerId,
       stream: kind
     })
+  }
+
+  /**
+   * Prosi o H.264 z karty graficznej, jeśli karta naprawdę koduje. Awaria nie
+   * zatrzymuje udostępniania: obraz idzie wtedy jak bez karty, a nadający
+   * dowiaduje się, dlaczego nagle liczy go procesor.
+   */
+  private async preferCardCodec(connection: RTCPeerConnection): Promise<void> {
+    try {
+      if (!(await cardEncodesH264())) return
+      const codecs = RTCRtpSender.getCapabilities('video')?.codecs ?? []
+      const video = connection.getTransceivers().find((t) => t.sender.track?.kind === 'video')
+      video?.setCodecPreferences(cardCodecFirst(codecs))
+      // Przy `detail` karta robi z nieruchomego tekstu klatki po 0,7 MB i widz
+      // zostaje do 2 s z tyłu. Przy `motion` ok. 0,1 s, a gra jest tak samo płynna.
+      hintContent(this.localStreams.get('screen'), 'motion')
+    } catch (err: unknown) {
+      if (connection.signalingState === 'closed') return
+      this.callbacks.onError(
+        `Obraz idzie, ale koduje go procesor, bo karta graficzna zawiodła: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      )
+    }
   }
 
   private dropOutgoing(peerId: string, kind: StreamKind): void {
@@ -747,7 +788,7 @@ export class LobbySession {
     if (payload.kind === 'answer') {
       const connection = this.outgoing.get(key)
       if (!connection) return
-      await connection.setRemoteDescription({ type: 'answer', sdp: payload.sdp })
+      await connection.setRemoteDescription({ type: 'answer', sdp: withStartBitrate(payload.sdp) })
       await this.outgoingBuffers.get(key)?.flush()
       return
     }

@@ -67,6 +67,13 @@ export function useDiagnosticsReporter(lobby: Lobby): void {
               // i to w polu, które przy lagach pyta się o pierwsze.
               entry.qualityLimitationReason = stat.qualityLimitationReason ?? null
             }
+            if (
+              (stat.type === 'inbound-rtp' || stat.type === 'outbound-rtp') &&
+              stat.kind === 'video'
+            ) {
+              entry.codec = report.get(stat.codecId)?.mimeType.replace('video/', '') ?? null
+              entry.engine = stat.encoderImplementation ?? stat.decoderImplementation ?? null
+            }
           })
           streams.push(entry)
         }

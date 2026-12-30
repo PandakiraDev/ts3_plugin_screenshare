@@ -14,6 +14,7 @@ import {
   type StreamColumn,
   type StreamDirection
 } from '@shared/diagnostics'
+import { formatCodec } from '@shared/codec'
 import {
   formatLogDateHeader,
   formatLogEntry,
@@ -154,6 +155,7 @@ function StreamsSection({ shown, previous }: StreamsSectionProps): JSX.Element {
               <th>osoba</th>
               <th>rodzaj</th>
               <th>kierunek</th>
+              <th>koder</th>
               {/* Kolejność kolumn idzie łańcuchem: najpierw cztery etapy
                   odbioru, potem dwa nadawania. Puste pola każdego wiersza
                   wychodzą wtedy jednym blokiem, a nie w szachownicę. */}
@@ -188,6 +190,7 @@ function StreamsSection({ shown, previous }: StreamsSectionProps): JSX.Element {
                   <td>{stream.peerId.slice(0, 8)}</td>
                   <td>{stream.kind === 'screen' ? 'ekran' : 'kamera'}</td>
                   <td>{direction === 'inbound' ? 'odbiór' : 'nadawanie'}</td>
+                  <td>{trusted ? formatCodec(stream.codec, stream.engine) : '—'}</td>
                   <StreamCell column="receivedPerS" direction={direction}>
                     {formatRate(rates?.receivedPerS ?? null)}
                   </StreamCell>

@@ -10,6 +10,7 @@ import {
   IPC_AUDIO_PORT,
   IPC_AUDIO_START,
   IPC_AUDIO_STOP,
+  IPC_CARD_ENCODES,
   IPC_DIAGNOSTICS_LATEST,
   IPC_DIAGNOSTICS_PUSH,
   IPC_DIAGNOSTICS_READ,
@@ -52,6 +53,8 @@ const api = {
   startAppAudio: (sourceId: string): Promise<AppAudioFormat> =>
     ipcRenderer.invoke(IPC_AUDIO_START, sourceId),
   stopAppAudio: (): Promise<void> => ipcRenderer.invoke(IPC_AUDIO_STOP),
+  /** Tekst to powód, dla którego koder karty zawiódł. */
+  cardEncodesH264: (): Promise<boolean | string> => ipcRenderer.invoke(IPC_CARD_ENCODES),
   getAppVersion: (): Promise<string> => ipcRenderer.invoke(IPC_GET_VERSION),
   /** Statystyki strumieni w górę; proces główny dokłada wiersz systemowy. */
   pushDiagnostics: (streams: StreamStats[]): Promise<void> =>

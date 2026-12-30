@@ -13,6 +13,9 @@ export const IPC_SET_CAPTURE_TARGET = 'capture:target'
 export const IPC_GET_API_KEY = 'apikey:get'
 export const IPC_SET_API_KEY = 'apikey:set'
 
+/** Czy karta graficzna koduje H.264: tak, nie albo powód awarii. */
+export const IPC_CARD_ENCODES = 'card:encodes'
+
 /** Dźwięk wybranej aplikacji: start (podaje PID) i stop. */
 export const IPC_AUDIO_START = 'audio:start'
 export const IPC_AUDIO_STOP = 'audio:stop'

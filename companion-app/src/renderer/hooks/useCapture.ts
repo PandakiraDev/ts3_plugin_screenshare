@@ -1,30 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CaptureSource, QualitySettings } from '@shared/types'
-import { RESOLUTION_DIMENSIONS } from '@shared/types'
 import { windowHandleFromSourceId } from '@shared/audio'
 import { createAppAudioTrack, waitForAudioPort } from '../audio/appAudioTrack'
 
 /**
- * Górny limit dla presetu 'source'. Electron/Chromium potrzebuje jawnego maxWidth/
- * maxHeight — bez nich desktop capture zjeżdża do niskiej rozdzielczości domyślnej.
- * 8K jest ponad każdy realny monitor, więc efektywnie oznacza "nie skaluj".
+ * Źródło bierzemy w pełnym rozmiarze, a do wybranej rozdzielczości zmniejsza je
+ * dopiero nadajnik (`applyEncoding`): Chromium, zmniejszając już tutaj, gubi opis
+ * kolorów i widz H.264 dostaje przekłamane barwy. Limit musi być jawny, bo bez
+ * niego desktop capture zjeżdża do niskiej rozdzielczości domyślnej.
  */
-const NATIVE_MAX = { width: 7680, height: 4320 }
+const CAPTURE_MAX = 7680
 
 /**
  * Standardowe constrainty getDisplayMedia. Identyfikator źródła NIE idzie tędy —
  * podaje go main process w handlerze (patrz IPC_SET_CAPTURE_TARGET), bo
  * getDisplayMedia nie ma na niego miejsca w API.
  */
-function buildConstraints(quality: QualitySettings): MediaStreamConstraints {
-  const size = RESOLUTION_DIMENSIONS[quality.resolution] ?? NATIVE_MAX
+function buildConstraints(fps: number, shareAudio: boolean): MediaStreamConstraints {
   return {
     video: {
-      width: { max: size.width },
-      height: { max: size.height },
-      frameRate: { ideal: quality.fps, max: quality.fps }
+      width: { max: CAPTURE_MAX },
+      height: { max: CAPTURE_MAX },
+      frameRate: { ideal: fps, max: fps }
     },
-    audio: quality.shareAudio
+    audio: shareAudio
   }
 }
 
@@ -37,8 +36,9 @@ export interface CaptureState {
 }
 
 /**
- * Trzyma lokalny MediaStream dla wybranego źródła. Zmiana źródła lub ustawień
- * jakości restartuje capture; poprzednie tracki są zawsze zatrzymywane.
+ * Trzyma lokalny MediaStream dla wybranego źródła. Zmiana źródła, FPS albo
+ * dźwięku restartuje capture; poprzednie tracki są zawsze zatrzymywane.
+ * Rozdzielczość i bitrate capture nie dotyczą — ustawia je nadajnik.
  */
 export function useCapture(
   source: CaptureSource | null,
@@ -58,7 +58,7 @@ export function useCapture(
   const stopAppAudio = useRef<(() => void) | null>(null)
 
   const sourceId = source?.id ?? null
-  const { resolution, fps, shareAudio } = quality
+  const { fps, shareAudio } = quality
 
   useEffect(() => {
     const stopActive = (): void => {
@@ -90,9 +90,6 @@ export function useCapture(
      * Bez tego zaznaczenie "udostępnij dźwięk" blokowało całą transmisję.
      */
     const capture = async (): Promise<MediaStream> => {
-      // Bitrate nie dotyczy capture — trafia dopiero do RTCRtpSender.
-      const captureQuality = { resolution, fps, shareAudio, bitrateKbps: 0 }
-
       /*
        * Okno udostępniamy z dźwiękiem TYLKO tej aplikacji. To cała różnica
        * względem `audio: 'loopback'`, przez które do streamu szedł miks całego
@@ -104,7 +101,7 @@ export function useCapture(
       if (shareAudio && windowHandleFromSourceId(sourceId) !== null) {
         await window.companion.setCaptureTarget({ sourceId, withAudio: false })
         const mediaStream = await navigator.mediaDevices.getDisplayMedia(
-          buildConstraints({ ...captureQuality, shareAudio: false })
+          buildConstraints(fps, false)
         )
         try {
           // Nasłuch przed startAppAudio — port przychodzi w trakcie tamtego
@@ -136,15 +133,13 @@ export function useCapture(
       await window.companion.setCaptureTarget({ sourceId, withAudio: shareAudio })
 
       try {
-        return await navigator.mediaDevices.getDisplayMedia(buildConstraints(captureQuality))
+        return await navigator.mediaDevices.getDisplayMedia(buildConstraints(fps, shareAudio))
       } catch (err: unknown) {
         if (!shareAudio) throw err
         // Dzwiek systemowy potrafi paść na kartach z nietypowymi sterownikami
         // (sprawdzone: Sound Blaster -> NotReadableError). Bierzemy sam obraz.
         await window.companion.setCaptureTarget({ sourceId, withAudio: false })
-        const stream = await navigator.mediaDevices.getDisplayMedia(
-          buildConstraints({ ...captureQuality, shareAudio: false })
-        )
+        const stream = await navigator.mediaDevices.getDisplayMedia(buildConstraints(fps, false))
         if (!cancelled) {
           setAudioWarning(
             'Nie udało się przechwycić dźwięku systemowego — udostępniany jest ' +
@@ -196,7 +191,7 @@ export function useCapture(
     }
     // shareAudio w zaleznosciach: wlaczenie dzwieku wymaga nowego getUserMedia,
     // bo sciezki audio nie da sie dolozyc do istniejacego strumienia.
-  }, [sourceId, resolution, fps, shareAudio])
+  }, [sourceId, fps, shareAudio])
 
   return { stream, error, isStarting, audioWarning }
 }
