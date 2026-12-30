@@ -103,7 +103,13 @@
 !macroend
 
 !macro customUnInstall
-  Delete "${TS3_DLL}"
-  Delete "${TS3_DLL}.old"
-  Delete "${TS3_PATHFILE}"
+  ; Od electron-buildera 26 to makro idzie PRZED usunieciem plikow aplikacji,
+  ; a aktualizacja, ktora trafi na zajety plik, wycofuje sie i zostawia stara
+  ; wersje. Bez tego warunku zostalaby ona bez wtyczki. customInstall i tak
+  ; nadpisuje oba pliki, wiec przy aktualizacji nie ma tu czego kasowac.
+  ${ifNot} ${isUpdated}
+    Delete "${TS3_DLL}"
+    Delete "${TS3_DLL}.old"
+    Delete "${TS3_PATHFILE}"
+  ${endIf}
 !macroend

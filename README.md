@@ -64,4 +64,4 @@ cd companion-app
 npm install
 npm run dev
 ```
-Wymaga Node.js 18+.
+Wymaga Node.js 22.12+ (tyle potrzebuje paczka `electron`).

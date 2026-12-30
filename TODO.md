@@ -15,6 +15,15 @@ Rzeczy odłożone świadomie, z ustaleniami potrzebnymi do podjęcia tematu.
 > inny sprzęt czy stan sprzed wprowadzenia jawnego `maxBitrate` — nie
 > sprawdziliśmy. Nie traktować „40–55 fps" jako faktu.
 
+> **Electron 45 zmienił odpowiedź (2026-12-30, Chromium 156, ta sama maszyna).**
+> Ustalenia niżej pochodzą z Electrona 33. Teraz `setCodecPreferences` przyjmuje
+> w WebRTC H.264 i H.265, a oba koduje karta (`MediaFoundationVideoEncodeAccelerator`,
+> NVIDIA): 4–6 ms na klatkę szumu 1080p wobec ~12 ms dla VP8. AV1 też daje się
+> wybrać, ale w WebRTC koduje go procesor (`libaom`), choć WebCodecs ma dla niego
+> sprzęt. Domyślnie dalej wygrywa VP8 z `libvpx`, więc bez zmiany w kodzie
+> aplikacja nic z tego nie ma. „Nie” dla H.264 w tabeli niżej to też wina pytania:
+> `avc1.42001f` w `kodeki.mjs` to poziom 3.1, który nie obejmuje 1080p.
+
 **Co już wiadomo:**
 
 - GPU jest sprawne: `app.getGPUFeatureStatus()` → `video_encode = enabled`,

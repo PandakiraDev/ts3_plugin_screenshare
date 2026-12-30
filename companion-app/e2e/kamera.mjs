@@ -7,7 +7,7 @@
 //
 // Kamera fizyczna niepotrzebna: `--use-fake-device-for-media-stream` daje
 // Chromium sztuczne urządzenie (1280x720, ~20 kl/s — to ograniczenie atrapy,
-// nie błąd kodera) i Electron 33 wpuszcza do niego bez okna zgody.
+// nie błąd kodera) i Electron 45 wpuszcza do niego bez okna zgody.
 import { attach, launchApp } from './cdp.mjs'
 
 const CHANNEL = process.env.KANAL ?? `kamera-e2e-${Date.now()}`

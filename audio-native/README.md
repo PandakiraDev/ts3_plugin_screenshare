@@ -103,8 +103,8 @@ Dlatego `main/audio.ts` bierze `default`, a nie nazwane eksporty.
 
 ### N-API nie wymaga przebudowy pod Electrona
 
-Ten sam `.node` zbudowany dla Node 22 laduje sie w Electronie 33.4.11
-(Node 20.18.3) i dziala. Zadnego `electron-rebuild`.
+Ten sam `.node` zbudowany dla Node 22 laduje sie w Electronie 45.8.3
+(Node 24.24.0) i dziala. Zadnego `electron-rebuild`.
 
 ## Jak uzywa tego companion-app
 

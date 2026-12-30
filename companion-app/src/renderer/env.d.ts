@@ -9,7 +9,7 @@ declare global {
 
   /**
    * Insertable Streams — nie ma tego w typach DOM, bo API jest wciąż
-   * eksperymentalne. Sprawdzone w Electronie 33.4.11 (Chromium 130): klasa
+   * eksperymentalne. Sprawdzone w Electronie 45.8.3 (Chromium 156): klasa
    * istnieje i realnie tworzy ścieżkę audio.
    *
    * Gdyby zniknęła z przyszłego Chromium, drogą zapasową jest `AudioWorklet`
