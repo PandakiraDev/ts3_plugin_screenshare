@@ -162,13 +162,16 @@ klatkowanie, choć nim nie jest.
 | --- | --- |
 | domyślne WebRTC (2,5 Mb/s) | 1080p, 58 fps, ale mocna kompresja |
 | `maintain-framerate` + hint `motion` | 60 fps, ale obraz zbity do **480×270** |
-| `maintain-resolution` + hint `detail` (wybrane), VP8 na procesorze | 1080p, 40–55 fps, przez pierwsze sekundy 15–35 |
-| to samo, H.264 na karcie graficznej (obecnie) | 1080p, ok. 55 fps od pierwszej sekundy i o połowę mniej procesora |
+| `maintain-resolution` + hint `detail`, VP8 na procesorze (zapas) | 1080p, 40–55 fps, przez pierwsze sekundy 15–35 |
+| `maintain-resolution` + hint `motion`, H.264 na karcie graficznej (obecnie) | 1080p, ok. 55 fps od pierwszej sekundy i o połowę mniej procesora |
 
 Ekran koduje **karta graficzna** (H.264). Gdy karta nie umie albo milczy przez 3 s,
 obraz idzie jako VP8 z procesora (`libvpx`), a gdy zawiodła, aplikacja pokazuje powód.
 Kamera zostaje przy VP8. Czym koduje się każdy strumień, mówi kolumna „koder” w tabeli
 pod `Ctrl+Shift+D`. Pomiary i to, co zostało do zrobienia: [`TODO.md`](../TODO.md) § 1.
+
+Hint `motion` dla karty jest celowy, także przy tekście: z `detail` robiła tak duże klatki,
+że widz oglądał kliknięcia i przewijanie do 2 s później.
 
 Praktycznie: jeśli w kolumnie „koder” stoi „VP8 · procesor” i brakuje płynności, zejdź
 na 720p — wtedy koder programowy spokojnie wyrabia 60 fps.

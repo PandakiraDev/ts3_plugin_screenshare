@@ -15,10 +15,25 @@ wersją. „Rdzenie” to procesor całej aplikacji nadającego:
 
 | okno → wysyłane | 0.3.6: VP8 na procesorze | teraz: H.264 na karcie |
 |---|---|---|
-| 1080p → 1080p | start 15–37 kl/s, potem 40; 0,94 rdzenia | 55 kl/s od startu; 0,47 rdzenia |
-| 1440p → 1080p | start 17–31, potem 47; 1,15 | 54 od startu; 0,60 |
-| 4K → 1080p | start 17–30, potem 32; 1,16 | 31 od startu; 0,80 |
-| 4K → 4K | 5–9, potem 6; 1,15 | 31–43; 1,10 |
+| 1080p → 1080p | start 15–37 kl/s, potem 40; 0,94 rdzenia | 56 kl/s od startu; 0,49 rdzenia |
+| 1440p → 1080p | start 17–31, potem 47; 1,15 | 51 od startu; 0,59 |
+| 4K → 1080p | start 17–30, potem 32; 1,16 | 31–40 od startu; 0,82 |
+| 4K → 4K | 5–9, potem 6; 1,15 | 30–33 od startu; 1,03 |
+
+To samo porównanie dla okna 1080p z tekstem, po dwie próby. O ile widz jest z tyłu:
+
+| co robi nadający | 0.3.6 | teraz |
+|---|---|---|
+| klika | 0,07–1,2 s, najgorzej 3,3 s | 0,05–0,13 s, najgorzej 0,14 s |
+| przewija przez 6 s | 1,9 s | 0,06 s |
+| zmienia całą stronę | 0,44 s | 0,19 s |
+| ciągnie ramkę okna | 1,9 s | 0,07 s |
+| kończy przewijanie | rozmazane jeszcze ok. 2 s | ostre od razu |
+
+Koszt na wolnym łączu, zmierzony na emulatorze: przy 10 Mb/s ciągnięcie ramki
+udostępnianego okna opóźnia głos w TeamSpeaku do 0,3 s, dopóki trwa. Przy 5 Mb/s start gry
+potrafi go przez kilkanaście sekund opóźniać do 0,2 s (0.3.6: do 0,08 s), potem jest tak
+samo jak w 0.3.6.
 
 **Dlaczego pierwsza próba nie wyszła:** Electron 33 nie umiał wysyłać H.264
 (`InvalidModificationError`), a `try/catch` połykał błąd, więc wyglądało, że działa.
@@ -32,8 +47,13 @@ AV1 i VP9 kodował wtedy procesor i żadna flaga tego nie zmieniała.
 - **Chromium, zmniejszając obraz przy przechwytywaniu, gubi opis kolorów.** VP8 to nie
   szkodzi, a H.264 bez opisu widz czyta w innym standardzie (różnica do 18/255).
   Dlatego źródło bierzemy w pełnym rozmiarze, a zmniejsza je nadajnik.
-- **`appendSwitch('disable-features', …)` nadpisuje to, co podano w wierszu poleceń.**
-  Drugą funkcję do wyłączenia trzeba dopisać do tej samej linii w `src/main/index.ts`.
+- **Podpowiedź `detail` nie pasuje do karty.** Chromium ogranicza wtedy jakość tak, że
+  gra idzie raz w 60, raz w 5 kl/s. Po wyłączeniu tego limitu
+  (`MediaFoundationUseSWBRCForH264Desktop`) karta robi z nieruchomego tekstu klatki po
+  0,7 MB i widz jest do 2 s z tyłu. Dlatego ekran z karty dostaje `motion`, a rozdzielczości
+  pilnuje `maintain-resolution`.
+- **Skrócenie kolejki wysyłania ekranu (`WebRTC-ProbingScreenshareBwe`) też usuwa to
+  opóźnienie, ale zapycha łącze:** przy 10 Mb/s głos czeka do 0,3 s i giną pakiety.
 
 **Co zostało:**
 
@@ -46,9 +66,8 @@ AV1 i VP9 kodował wtedy procesor i żadna flaga tego nie zmieniała.
   `ZeroCopyDesktopCapture` odpada: z koderem karty obraz nie dochodzi wcale.
 - **AV1 na karcie.** Lepszy obraz przy tym samym łączu, ale tylko na nowych kartach
   i w Chromium na Windows domyślnie wyłączone. H.264 i tak musi zostać jako zapas.
-- **Po każdym podniesieniu Electrona** zmierzyć od nowa płynność w 1080p i 4K oraz
-  kolory u widza przy źródle większym niż wybrana rozdzielczość. Nazwy funkcji
-  Chromium mogą przestać działać bez żadnego błędu.
+- **Po każdym podniesieniu Electrona** zmierzyć od nowa płynność w 1080p i 4K, opóźnienie
+  przy tekście oraz kolory u widza przy źródle większym niż wybrana rozdzielczość.
 
 **ZMIERZONE (zadanie 9) — obciążenie przy ekranie i kamerze naraz.** To była
 jedyna odłożona niewiadoma, od której zależało, czy w ogóle wracać do tematu:
@@ -63,8 +82,9 @@ fizyczna niepotrzebna: `--use-fake-device-for-media-stream` (Uwaga: atrapa
 oddaje ~20 kl/s niezależnie od żądanego FPS — to pułap ŹRÓDŁA, nie kodera;
 `framesPerSecond` kamery w wynikach poniżej NIE świadczy o wydajności kodera).
 Ekran i kamera to dwa niezależne `RTCPeerConnection` (`connectionKey`) —
-rozróżnione po `track.contentHint` (`'detail'` = ekran, `'motion'` = kamera;
-ustawiane w `hintContent()`), NIE po rozdzielczości, bo w wariancie 2 obie
+rozróżnione po `degradationPreference` (`maintain-resolution` = ekran,
+`maintain-framerate` = kamera; ustawiane w `applyEncoding()`), NIE po
+rozdzielczości, bo w wariancie 2 obie
 ścieżki mają 1920×1080. Po 20 s rozbiegu, w oknie 20 s: `getStats()` na
 połączeniach nadawcy (`encoderImplementation`, `framesPerSecond`,
 `qualityLimitationReason`) oraz CPU przez PowerShell —

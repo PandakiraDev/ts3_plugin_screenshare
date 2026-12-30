@@ -108,6 +108,11 @@ oddaje. Odtworzyłem to, zatrzymując sam wątek kodera:
 - **Obraz zmniejsza nadajnik, a nie przechwytywanie.** Chromium gubiło po drodze opis
   kolorów i widz dostawał przekłamane barwy (do 18/255), gdy źródło było większe niż
   wybrana rozdzielczość. Koszt: 0,05–0,15 rdzenia u nadającego.
+- **Ekran z karty dostaje podpowiedź `motion`, a punkt 5 odpada.** Z `detail`
+  i wyłączonym limitem karta robiła z nieruchomego tekstu klatki po 0,7 MB, więc widz
+  oglądał kliknięcia i przewijanie do 2 s później. Teraz to ok. 0,1 s, a gra jest tak samo
+  płynna. Znika więc pierwszy ze znanych kosztów i zależność od wewnętrznej nazwy
+  w Chromium. VP8 na procesorze zostaje przy `detail`.
 - **Cel 60 kl/s w 4K nie jest osiągnięty dla okien 4K.** Koder nadąża, ale samo
   przechwytywanie oddaje 31–47 kl/s. Liczby i możliwe wyjście: `TODO.md` § 1.
 
