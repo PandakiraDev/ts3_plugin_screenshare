@@ -133,6 +133,16 @@ if (!token) {
 
 run('npm', ['run', 'sync:native'])
 run('npm', ['run', 'build'])
+
+// electron-builder 26 wysyla pliki rownolegle i kazda wysylka zaklada wlasny
+// szkic, jesli zadnego nie ma. Instalator i latest.yml ladowaly przez to osobno.
+const { version } = JSON.parse(readFileSync(join(scriptDir, '..', 'package.json'), 'utf8'))
+try {
+  execFileSync('gh', ['release', 'view', `v${version}`], { stdio: 'ignore', shell: true })
+} catch {
+  run('gh', ['release', 'create', `v${version}`, '--draft', '--target', 'main', '--title', version, '--notes', '""'])
+}
+
 run('npx', ['electron-builder', '--win', '--publish', 'always'], {
   env: { ...process.env, GH_TOKEN: token }
 })
