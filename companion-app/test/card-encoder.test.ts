@@ -1,28 +1,57 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { registerCardEncoder } from '../src/main/cardEncoder'
 import { cardEncodesH264 } from '../src/renderer/webrtc/cardEncoder'
+import { IPC_CARD_ENCODES } from '../src/shared/ipc'
+
+const { handlers, pages } = vi.hoisted(() => ({
+  handlers: new Map<string, () => unknown>(),
+  pages: [] as { closed: boolean }[]
+}))
 
 /*
- * Atrapa kodera zachowuje się jak przeglądarka: `encode` i `close` na
- * zamkniętym koderze rzucają, błąd przychodzi zwrotnie i sam zamyka koder,
- * a za mały bufor klatki to wyjątek.
+ * Koder widać TYLKO na stronie otwartej przez proces główny. Sprawdzany w oknie
+ * potrafi zatrzymać w nim każdy obraz, więc okno nie ma prawa go dotknąć.
+ */
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (channel: string, handler: () => unknown) => handlers.set(channel, handler)
+  },
+  WebContentsView: class {
+    closed = false
+    webContents = {
+      loadURL: () => Promise.resolve(),
+      executeJavaScript: (code: string): Promise<unknown> =>
+        new Function('VideoEncoder', 'VideoFrame', `return ${code}`)(FakeEncoder, FakeFrame).catch(
+          (err: unknown) => {
+            // Tak robi Electron 45: z DOMException zostaje po drodze pusty obiekt.
+            throw err instanceof DOMException ? {} : err
+          }
+        ),
+      close: () => {
+        this.closed = true
+      }
+    }
+
+    constructor() {
+      pages.push(this)
+    }
+  }
+}))
+
+/*
+ * Atrapa kodera zachowuje się jak przeglądarka: `encode` na zamkniętym koderze
+ * rzuca, błąd przychodzi zwrotnie i sam zamyka koder, a za mały bufor klatki
+ * to wyjątek.
  */
 let supported: boolean | 'silent'
 let mode: 'packet' | 'silent' | 'error'
 const encoders: FakeEncoder[] = []
-const frames: FakeFrame[] = []
 
 class FakeFrame {
-  closed = false
-
   constructor(pixels: Uint8Array, init: VideoFrameBufferInit) {
     if (pixels.byteLength < (init.codedWidth * init.codedHeight * 3) / 2) {
       throw new TypeError('za mało danych na klatkę')
     }
-    frames.push(this)
-  }
-
-  close(): void {
-    this.closed = true
   }
 }
 
@@ -52,20 +81,17 @@ class FakeEncoder {
     if (this.state !== 'configured') throw new DOMException('zamknięty', 'InvalidStateError')
     if (mode === 'packet') queueMicrotask(() => this.callbacks.output({} as EncodedVideoChunk))
   }
-
-  close(): void {
-    if (this.state === 'closed') throw new DOMException('zamknięty', 'InvalidStateError')
-    this.state = 'closed'
-  }
 }
 
 beforeEach(() => {
   supported = true
   mode = 'packet'
   encoders.length = 0
-  frames.length = 0
-  vi.stubGlobal('VideoEncoder', FakeEncoder)
-  vi.stubGlobal('VideoFrame', FakeFrame)
+  pages.length = 0
+  registerCardEncoder()
+  vi.stubGlobal('window', {
+    companion: { cardEncodesH264: async () => handlers.get(IPC_CARD_ENCODES)?.() }
+  })
 })
 
 afterEach(() => {
@@ -75,10 +101,8 @@ afterEach(() => {
 
 test('karta, która oddała paczkę, koduje', async () => {
   await expect(cardEncodesH264()).resolves.toBe(true)
-  // Niezamknięty koder zająłby kartę do końca działania aplikacji, a klatka to 3 MB.
-  expect(encoders.map((encoder) => encoder.state)).toEqual(['closed'])
-  expect(frames.length).toBeGreaterThan(0)
-  expect(frames.every((frame) => frame.closed)).toBe(true)
+  // Niezamknięta strona trzymałaby proces i koder karty do końca działania aplikacji.
+  expect(pages).toMatchObject([{ closed: true }])
 })
 
 test('brak kodera w karcie to `false`, a nie awaria', async () => {
@@ -102,7 +126,7 @@ test.each(['pytanie', 'koder'] as const)('milcząca karta (%s) to awaria po 3 s'
   expect(settled).toBe(false)
   await vi.advanceTimersByTimeAsync(1)
   await failure
-  expect(encoders.every((encoder) => encoder.state === 'closed')).toBe(true)
+  expect(pages).toMatchObject([{ closed: true }])
 })
 
 test('awaria kodera niesie swój powód', async () => {
