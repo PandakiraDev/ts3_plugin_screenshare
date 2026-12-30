@@ -88,3 +88,38 @@ test('odpowiadający klient NIE jest wyrzucany', async () => {
   // Kilka pełnych rund pulsu bez żadnej ingerencji.
   await zostajacy.expectSilence(PULS_MS * 6)
 })
+
+/** Tak aplikacja pyta serwer, czy ten ją słyszy: sygnałem do samej siebie. */
+async function pulse(client: TestClient, peerId: string): Promise<void> {
+  client.send({ type: 'signal', to: peerId, payload: { kind: 'ping' } })
+  expect((await client.next()).type).toBe('signal')
+}
+
+test('klient, który przestał wysyłać puls, znika, choć ktoś odpowiada za niego na pingi', async () => {
+  // Zmierzone na Renderze (2026-12-30): przez 15 minut do klienta nie dotarł
+  // ani jeden ping, a serwer połączenia nie zerwał, czyli odpowiadał pośrednik.
+  // Milczący klient testowy wygląda tak samo, bo na pingi odpowiada za niego `ws`.
+  const staying = await connect()
+  await join(staying, ROOM_A)
+  const silent = await connect()
+  const silentId = await join(silent, ROOM_A)
+  await staying.next() // peer-joined
+
+  await pulse(silent, silentId)
+
+  expect(await staying.next(PULS_MS * 10)).toEqual({ type: 'peer-left', peerId: silentId })
+})
+
+test('klient z rzadkim, ale trwającym pulsem zostaje', async () => {
+  // Zminimalizowane okno wysyła puls rzadziej, niż chodzą rundy serwera.
+  const staying = await connect()
+  await join(staying, ROOM_A)
+  const slow = await connect()
+  const slowId = await join(slow, ROOM_A)
+  await staying.next() // peer-joined
+
+  for (let i = 0; i < 4; i++) {
+    await pulse(slow, slowId)
+    await staying.expectSilence(PULS_MS * 2)
+  }
+})

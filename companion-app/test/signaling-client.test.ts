@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { createServer } from 'node:net'
 import type { AddressInfo, Socket } from 'node:net'
+import { WebSocketServer } from 'ws'
 // Prawdziwy serwer z sąsiedniego pakietu — celowo, żeby test wyłapał
 // rozjechanie się protokołu między companion-app a signaling-server.
 import {
@@ -278,4 +279,106 @@ test('connect przerywa po limicie czasu zamiast wisieć', async () => {
     for (const socket of sockets) socket.destroy()
     await new Promise<void>((resolve) => silent.close(() => resolve()))
   }
+})
+
+// --- połączenie, które padło ------------------------------------------------
+
+/** Serwer, który wpuszcza do pokoju i od tej chwili milczy — jak urwane łącze bez zamknięcia gniazda. */
+async function serverSilentAfterJoin(): Promise<{ url: string; close: () => void }> {
+  const silent = new WebSocketServer({ port: 0 })
+  silent.on('connection', (socket) => {
+    socket.once('message', () =>
+      socket.send(JSON.stringify({ type: 'joined', peerId: 'ja', displayName: 'Ja', peers: [] }))
+    )
+  })
+  await new Promise((resolve) => silent.once('listening', resolve))
+  return {
+    url: `ws://127.0.0.1:${(silent.address() as AddressInfo).port}`,
+    close: () => {
+      for (const socket of silent.clients) socket.terminate()
+      silent.close()
+    }
+  }
+}
+
+const closeOf = (client: SignalingClient): Promise<void> =>
+  new Promise((resolve) => client.on('close', resolve))
+
+test('zgłoszenie na zerwanym połączeniu kończy się od razu, zamiast wisieć', async () => {
+  // `send()` na zamkniętym gnieździe nie rzuca, tylko po cichu gubi wiadomość.
+  const client = await connect()
+  await client.join(ROOM, null)
+  const closed = closeOf(client)
+  client.close()
+  await closed
+
+  await expect(client.startStream('screen')).rejects.toThrow(/brak połączenia/i)
+  // Serwer sam zwalnia transmisje rozłączonego, więc „przestań" jest już spełnione.
+  await expect(client.stopStream('screen')).resolves.toBeUndefined()
+})
+
+test('zerwanie w trakcie zatrzymywania transmisji też je kończy', async () => {
+  const silent = await serverSilentAfterJoin()
+  try {
+    const client = await SignalingClient.connect(silent.url)
+    await client.join(ROOM, null)
+    const stopping = client.stopStream('screen')
+    silent.close()
+    await expect(stopping).resolves.toBeUndefined()
+  } finally {
+    silent.close()
+  }
+})
+
+test('serwer, który zamilkł, jest wykrywany jako zerwane połączenie', async () => {
+  const silent = await serverSilentAfterJoin()
+  try {
+    const client = await SignalingClient.connect(silent.url, 1_000, 40)
+    const closed = closeOf(client).then(() => 'zerwane')
+    await client.join(ROOM, null)
+    expect(await Promise.race([closed, settle(1_000)])).toBe('zerwane')
+  } finally {
+    silent.close()
+  }
+})
+
+test('serwer, który nie odpowiada na wejście, nie wiesza okna na „łączę"', async () => {
+  const mute = new WebSocketServer({ port: 0 })
+  await new Promise((resolve) => mute.once('listening', resolve))
+  try {
+    const url = `ws://127.0.0.1:${(mute.address() as AddressInfo).port}`
+    const client = await SignalingClient.connect(url, 1_000, 40)
+    await expect(client.join(ROOM, null)).rejects.toThrow(/zerwane/i)
+  } finally {
+    for (const socket of mute.clients) socket.terminate()
+    mute.close()
+  }
+})
+
+test('puls nie zrywa zdrowego połączenia i nikomu się nie pokazuje', async () => {
+  const other = await connect()
+  const otherBox = track(other)
+  await other.join(ROOM, null)
+  const client = await SignalingClient.connect(`ws://127.0.0.1:${server.port}`, 1_000, 40)
+  clients.push(client)
+  const box = track(client)
+  let closed = false
+  client.on('close', () => (closed = true))
+  await client.join(ROOM, null)
+
+  await settle(400)
+
+  expect(closed).toBe(false)
+  expect(box.signals).toEqual([])
+  expect(box.errors).toEqual([])
+  expect(otherBox.signals).toEqual([])
+})
+
+test('sygnał do kogoś, kto właśnie wyszedł, nie wywraca czekającego zgłoszenia', async () => {
+  const client = await connect()
+  await client.join(ROOM, null)
+
+  client.signal('osoba-ktorej-juz-nie-ma', { kind: 'quality' })
+
+  await expect(client.startStream('camera')).resolves.toBeUndefined()
 })

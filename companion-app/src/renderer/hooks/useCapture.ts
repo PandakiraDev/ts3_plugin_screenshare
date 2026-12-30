@@ -176,7 +176,7 @@ export function useCapture(
         track.addEventListener('ended', () => {
           if (cancelled) return
           setError(
-            'Capture tego źródła został przerwany. Okno mogło zostać zamknięte ' +
+            'Obraz z tego źródła się urwał. Okno mogło zostać zamknięte ' +
               'albo jest chronione przed przechwytywaniem.'
           )
           setStream(null)

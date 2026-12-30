@@ -51,6 +51,18 @@ export interface LaunchOptions {
    * zastępnik ("Użytkownik 3") — i zrobi to spójnie dla wszystkich w pokoju.
    */
   displayName: string | null
+  /**
+   * Wersja wtyczki TS3, która nas uruchomiła. `null` znaczy, że nie przekazała
+   * jej wcale — i to NIE jest brak danych, a odpowiedź: wtyczka sprzed 0.2.0
+   * liczyła pokój z kanału, NA KTÓRYM kliknięto menu, a nie z tego, w którym
+   * użytkownik siedzi. Stąd dwie osoby z jednego kanału głosowego potrafiły
+   * wylądować w dwóch różnych lobby.
+   *
+   * Po aktualizacji działający TeamSpeak trzyma starą wtyczkę aż do restartu,
+   * więc aplikacja musi umieć powiedzieć, że z taką rozmawia; patrz
+   * `@shared/pluginVersion`.
+   */
+  pluginVersion: string | null
 }
 
 export type LaunchParseResult =
@@ -122,6 +134,9 @@ export function parseLaunchArgs(argv: string[]): LaunchParseResult {
 
   // Bez danych z TS3 nie ma do czego dołączać — działamy jak w kroku 1.
   const displayName = flags.get('nick')?.trim() || null
+  // Puste traktujemy jak brak: wtyczka, która przekazuje pustą wersję, nie
+  // powiedziała nic więcej niż ta, która milczy.
+  const pluginVersion = flags.get('plugin-version')?.trim() || null
 
   if (!ts3Server && !channel) {
     return {
@@ -132,7 +147,8 @@ export function parseLaunchArgs(argv: string[]): LaunchParseResult {
         ts3ServerAddress: null,
         channelId: null,
         signalingUrl,
-        displayName
+        displayName,
+        pluginVersion
       }
     }
   }
@@ -151,10 +167,25 @@ export function parseLaunchArgs(argv: string[]): LaunchParseResult {
         ts3ServerAddress: ts3Server,
         channelId: channel,
         signalingUrl,
-        displayName
+        displayName,
+        pluginVersion
       }
     }
   } catch (err: unknown) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+/**
+ * Czy kolejne uruchomienie przy otwartym oknie (klik w menu TS3) ma je
+ * przeładować. To samo lobby: nie, bo urwałoby to trwającą transmisję. Wyjątkiem
+ * jest nowa wersja wtyczki, czyli restart TeamSpeaka, o który prosi ostrzeżenie.
+ */
+export function replacesLaunch(current: LaunchParseResult, next: LaunchParseResult): boolean {
+  if (!next.ok || next.options.roomId === null) return false
+  return (
+    !current.ok ||
+    current.options.roomId !== next.options.roomId ||
+    current.options.pluginVersion !== next.options.pluginVersion
+  )
 }

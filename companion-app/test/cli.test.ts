@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { DEFAULT_SIGNALING_URL, parseLaunchArgs } from '../src/shared/cli'
+import { DEFAULT_SIGNALING_URL, parseLaunchArgs, replacesLaunch } from '../src/shared/cli'
 import { deriveRoomId } from '../src/shared/room'
 
 test('bez argumentów startuje tryb samodzielny', () => {
@@ -237,3 +237,47 @@ test('kolejność odwrotna nadal wygrywa wartością, nie obecnością', () => {
  * `flags.set` jest WARUNKOWY i nie kasuje wartości podanej wcześniej —
  * pilnują trzy testy nad tym miejscem (sygnalizacja, nick, lobby).
  */
+
+test('wersja wtyczki trafia do opcji uruchomienia', () => {
+  const result = parseLaunchArgs(['--ts3-server=a.pl', '--channel=1', '--plugin-version=0.2.0'])
+  if (!result.ok) throw new Error(result.error)
+  expect(result.options.pluginVersion).toBe('0.2.0')
+})
+
+test('brak wersji wtyczki zostawia null — i to jest odpowiedź, nie brak danych', () => {
+  // Żadna wtyczka od 0.2.0 nie milczy, więc milczenie znaczy "stara wtyczka",
+  // a nie "nie wiadomo". Rozstrzyga to `pluginVersionState`.
+  const result = parseLaunchArgs(['--ts3-server=a.pl', '--channel=1'])
+  if (!result.ok) throw new Error(result.error)
+  expect(result.options.pluginVersion).toBeNull()
+})
+
+test('pusta wersja wtyczki jest tym samym co brak', () => {
+  const result = parseLaunchArgs(['--ts3-server=a.pl', '--channel=1', '--plugin-version='])
+  if (!result.ok) throw new Error(result.error)
+  expect(result.options.pluginVersion).toBeNull()
+})
+
+test('tryb samodzielny też niesie pole wersji wtyczki', () => {
+  // Bez tego pola typ LaunchOptions rozjechałby się między trybami, a oba
+  // zwroty w parseLaunchArgs muszą dawać ten sam kształt.
+  const result = parseLaunchArgs([])
+  if (!result.ok) throw new Error('spodziewano się powodzenia')
+  expect(result.options.pluginVersion).toBeNull()
+})
+
+test('kolejne kliknięcie w menu przeładowuje otwarte okno tylko wtedy, gdy musi', () => {
+  const click = (channel: string, ...rest: string[]) =>
+    parseLaunchArgs(['--ts3-server=a.pl', `--channel=${channel}`, ...rest])
+  // To samo lobby: przeładowanie urwałoby komuś trwającą transmisję.
+  expect(replacesLaunch(click('1'), click('1', '--nick=Nowy'))).toBe(false)
+  expect(replacesLaunch(click('1'), click('2'))).toBe(true)
+  // Ktoś posłuchał rady i zrestartował TeamSpeaka: ostrzeżenie ma zniknąć.
+  expect(replacesLaunch(click('1'), click('1', '--plugin-version=0.2.0'))).toBe(true)
+  // Okno otwarte bez wtyczki albo z błędem nie ma czego tracić.
+  expect(replacesLaunch(parseLaunchArgs([]), click('1'))).toBe(true)
+  expect(replacesLaunch(parseLaunchArgs(['--channel=1']), click('1'))).toBe(true)
+  // Uruchomienie bez pokoju nie wyrywa z lobby, w którym ktoś siedzi.
+  expect(replacesLaunch(click('1'), parseLaunchArgs([]))).toBe(false)
+  expect(replacesLaunch(click('1'), parseLaunchArgs(['--channel=2']))).toBe(false)
+})

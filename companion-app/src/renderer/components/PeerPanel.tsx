@@ -15,7 +15,12 @@ interface PeerPanelProps {
    * Odcisk palca pokoju i opis, z czego go wyliczono. `null` jest tu tylko dla
    * typów: poza trybem lobby ten komponent się nie renderuje.
    */
-  roomFingerprint: { short: string; derivedFrom: string } | null
+  roomFingerprint: {
+    short: string
+    derivedFrom: string
+    /** Ostrzeżenie o wersji wtyczki albo `null`, gdy nie ma o czym mówić. */
+    pluginNote: string | null
+  } | null
   /** `tileKey` strumieni ukrytych u nas — z tego wiersze wiedzą, które oczka są zgaszone. */
   hidden: ReadonlySet<string>
   /**
@@ -86,6 +91,21 @@ export function PeerPanel({
         {roomFingerprint && (
           <span className="peers__room" title={roomFingerprint.derivedFrom}>
             lobby {roomFingerprint.short}
+            {/* Znacznik WIDOCZNY, nie tylko dymek: nota wyjaśnia, dlaczego
+                możecie się nie widzieć, a rzecz o tej wadze nie może wymagać
+                najechania myszą, żeby o niej wiedzieć. Treść zostaje w dymku,
+                bo nagłówek ma 260 px i całe zdanie rozepchałoby panel.
+                Znak ostrzegawczy niesie różnicę SAM, bez koloru. */}
+            {roomFingerprint.pluginNote !== null && (
+              <span
+                className="peers__room-warn"
+                title={roomFingerprint.pluginNote}
+                aria-label={roomFingerprint.pluginNote}
+                role="img"
+              >
+                {' \u26a0'}
+              </span>
+            )}
           </span>
         )}
         <button
@@ -121,7 +141,8 @@ export function PeerPanel({
         </>
       )}
 
-      {rows.length <= 1 && (
+      {/* Pusta lista to „jeszcze nas nie ma w pokoju", a wtedy nic nie wiemy o innych. */}
+      {rows.length === 1 && (
         <p className="settings__hint">Nikt inny nie dołączył jeszcze do kanału.</p>
       )}
     </aside>

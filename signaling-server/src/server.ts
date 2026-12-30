@@ -28,6 +28,18 @@ export interface SignalingServerOptions {
  */
 const DEFAULT_HEARTBEAT_MS = 30_000
 
+/**
+ * Tyle rund bez pulsu od aplikacji znaczy, że jej już nie ma. Wysyła go co 20 s,
+ * ale zminimalizowanemu oknu Chromium zwalnia zegary do jednego tyknięcia na minutę.
+ */
+const MAX_ROUNDS_WITHOUT_PULSE = 5
+
+/**
+ * Największe prawdziwe wiadomości to opisy SDP, kilkanaście kB. Domyślne
+ * 100 MiB z `ws` pozwalałoby jednej osobie zapchać pamięć wspólnego serwera.
+ */
+const MAX_MESSAGE_BYTES = 256 * 1024
+
 export interface SignalingServer {
   port: number
   close: () => Promise<void>
@@ -72,7 +84,7 @@ export async function startSignalingServer(
     res.end('ts3-screenshare signaling: ok')
   })
 
-  const wss = new WebSocketServer({ server: http })
+  const wss = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE_BYTES })
 
   /*
    * ws przekazuje dalej błędy serwera HTTP. Bez tego nasłuchu nieudany start
@@ -113,9 +125,18 @@ export async function startSignalingServer(
    */
   const odpowiedzialy = new WeakSet<WebSocket>()
 
+  /**
+   * Rundy od ostatniego pulsu, który wysłała sama aplikacja. Pong nie wystarcza:
+   * pośrednik Rendera odpowiada na pingi za klienta, którego już nie ma. Starsze
+   * aplikacje pulsu nie wysyłają, więc nigdy tu nie trafiają.
+   */
+  const roundsSincePulse = new WeakMap<WebSocket, number>()
+
   const puls = setInterval(() => {
     for (const socket of wss.clients) {
-      if (!odpowiedzialy.has(socket)) {
+      const rounds = roundsSincePulse.get(socket)
+      if (rounds !== undefined) roundsSincePulse.set(socket, rounds + 1)
+      if (!odpowiedzialy.has(socket) || (rounds ?? 0) >= MAX_ROUNDS_WITHOUT_PULSE) {
         // Cisza przez pełną rundę. `terminate` wywołuje zdarzenie zamknięcia,
         // więc dalej działa zwykłe sprzątanie: zwolnienie transmisji
         // i rozgłoszenie `peer-left`.
@@ -188,8 +209,20 @@ export async function startSignalingServer(
     // stronach — klient nie musi o niej nic wiedzieć.
     socket.on('pong', () => odpowiedzialy.add(socket))
 
+    // Bez tego nasłuchu błąd JEDNEGO gniazda (zepsuta ramka, za duża wiadomość)
+    // jest nieobsłużonym zdarzeniem i gasi proces, czyli wszystkie lobby naraz.
+    // Sprzątanie robi `close`, które `ws` zgłasza zaraz potem.
+    socket.on('error', () => {})
+
     /** Właściwe wejście do pokoju — wołane dopiero po sprawdzeniu klucza. */
     function joinRoom(roomId: string, requestedName: string | null): void {
+      // `close` sprząta tylko ostatnie `self`, więc drugie wejście na tym samym
+      // gnieździe zostawiałoby pierwsze w pokoju do restartu serwera.
+      if (self) {
+        send(socket, { type: 'error', message: 'To połączenie jest już w pokoju' })
+        return
+      }
+
       const peerId = randomUUID()
       const roommates = [...peers.values()]
         .filter((peer) => peer.roomId === roomId)
@@ -217,8 +250,8 @@ export async function startSignalingServer(
       broadcastToRoom(roomId, peerId, { type: 'peer-joined', peerId, displayName })
     }
 
-    socket.on('message', (raw) => {
-      const parsed = parseClientMessage(String(raw))
+    function handleMessage(raw: string): void {
+      const parsed = parseClientMessage(raw)
       if (!parsed.ok) {
         // Zła ramka nie może zabić połączenia — klient ma szansę się poprawić.
         send(socket, { type: 'error', message: parsed.error })
@@ -299,11 +332,24 @@ export async function startSignalingServer(
         send(socket, { type: 'error', message: `Nieznany peer: ${message.to}` })
         return
       }
+      // Sygnał do samego siebie to puls aplikacji (`SignalingClient.ts`).
+      if (target === sender) roundsSincePulse.set(socket, 0)
       send(target.socket, {
         type: 'signal',
         from: sender.peerId,
         payload: message.payload
       })
+    }
+
+    // Treść przychodzi z sieci, więc wyjątek przy jej obróbce ma kosztować
+    // nadawcę błąd, a nie wszystkich proces.
+    socket.on('message', (raw) => {
+      try {
+        handleMessage(String(raw))
+      } catch (err: unknown) {
+        console.error('Wiadomość od klienta wywołała wyjątek:', err)
+        send(socket, { type: 'error', message: 'Niepoprawna wiadomość' })
+      }
     })
 
     socket.on('close', () => {

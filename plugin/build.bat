@@ -71,6 +71,15 @@ if errorlevel 1 (
 
 echo.
 echo Zbudowano: build\ts3_screenshare.dll
+
+REM "build.bat test" sprawdza uruchamianie aplikacji bez TeamSpeaka.
+if /i not "%~1"=="test" goto :koniec
+cl /nologo /W3 /utf-8 /I sdk\include test\launch_test.c /Fo:build\ /Fe:build\launch_test.exe
+if errorlevel 1 exit /b 1
+build\launch_test.exe
+exit /b %errorlevel%
+
+:koniec
 echo.
 echo Instalacja — skopiuj do katalogu pluginow i przeladuj w kliencie:
 echo   copy /Y "build\ts3_screenshare.dll" "%APPDATA%\TS3Client\plugins\"

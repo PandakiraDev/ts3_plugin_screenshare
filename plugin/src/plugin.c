@@ -69,11 +69,25 @@ static char* pluginID = NULL;
  * electron-builder i tak nie respektuje (sprawdzone: aplikacja lądowała
  * w %LOCALAPPDATA%\Programs mimo nadpisania $INSTDIR).
  */
-#define COMPANION_PATH_FILE "ts3-screenshare.path"
-#define COMPANION_RELATIVE "ts3-screenshare\\TS3 Screen Share.exe"
+#define COMPANION_PATH_FILE L"ts3-screenshare.path"
+#define COMPANION_RELATIVE L"ts3-screenshare\\TS3 Screen Share.exe"
 
 PLUGINS_EXPORTDLL const char* ts3plugin_name() { return "TS3 Screen Share"; }
-PLUGINS_EXPORTDLL const char* ts3plugin_version() { return "0.1.0"; }
+/*
+ * 0.2.0 łamie zachowanie: pokój liczy się teraz z kanału, w którym
+ * użytkownik SIEDZI, a nie z tego, na którym kliknął menu. Numer jedzie
+ * w linii poleceń do aplikacji (--plugin-version), bo instalator podmienia tę
+ * bibliotekę na dysku, ale działający TeamSpeak trzyma w pamięci starą aż do
+ * restartu. Bez tego numeru aplikacja nie ma jak powiedzieć, że rozmawia ze
+ * starą wtyczką, a wtedy dwie osoby z jednego kanału głosowego dalej potrafią
+ * wylądować w dwóch różnych lobby i nikt nie wie dlaczego.
+ *
+ * Przy podnoszeniu tej stalej podnies tez EXPECTED_PLUGIN_VERSION
+ * w companion-app/src/shared/pluginVersion.ts — to jedyne dwa miejsca.
+ */
+#define SCREENSHARE_PLUGIN_VERSION "0.2.0"
+
+PLUGINS_EXPORTDLL const char* ts3plugin_version() { return SCREENSHARE_PLUGIN_VERSION; }
 PLUGINS_EXPORTDLL int ts3plugin_apiVersion() { return PLUGIN_API_VERSION; }
 PLUGINS_EXPORTDLL const char* ts3plugin_author() { return "Konrad"; }
 PLUGINS_EXPORTDLL const char* ts3plugin_description()
@@ -131,17 +145,30 @@ PLUGINS_EXPORTDLL void ts3plugin_initMenus(struct PluginMenuItem*** menuItems, c
 
 /* ---- uruchamianie companion app --------------------------------------- */
 
-/** Ustala ścieżkę do .exe companion app: najpierw plik od instalatora, potem obok pluginu. */
-static void resolveCompanionPath(char* out, size_t outSize)
+/*
+ * UTF-8 z Client API na UTF-16 dla WinAPI. Pusty napis przy braku wejścia,
+ * żeby wołający nie musiał sprawdzać NULL-a przy każdym użyciu.
+ */
+static void utf8ToWide(const char* utf8, wchar_t* out, int outChars)
 {
-    char pluginDir[MAX_PATH];
-    ts3.getPluginPath(pluginDir, MAX_PATH, pluginID);
+    if (!utf8 || MultiByteToWideChar(CP_UTF8, 0, utf8, -1, out, outChars) == 0) {
+        out[0] = L'\0';
+    }
+}
 
-    char pathFile[MAX_PATH];
-    _snprintf_s(pathFile, MAX_PATH, _TRUNCATE, "%s%s", pluginDir, COMPANION_PATH_FILE);
+/** Ustala ścieżkę do .exe companion app: najpierw plik od instalatora, potem obok pluginu. */
+static void resolveCompanionPath(wchar_t* out, int outChars)
+{
+    char    pluginDir[MAX_PATH];
+    wchar_t pluginDirW[MAX_PATH];
+    ts3.getPluginPath(pluginDir, MAX_PATH, pluginID);
+    utf8ToWide(pluginDir, pluginDirW, MAX_PATH);
+
+    wchar_t pathFile[MAX_PATH];
+    _snwprintf_s(pathFile, MAX_PATH, _TRUNCATE, L"%s%s", pluginDirW, COMPANION_PATH_FILE);
 
     FILE* f = NULL;
-    if (fopen_s(&f, pathFile, "r") == 0 && f != NULL) {
+    if (_wfopen_s(&f, pathFile, L"r") == 0 && f != NULL) {
         char      line[MAX_PATH] = {0};
         const int ok             = (fgets(line, (int)sizeof(line), f) != NULL);
         fclose(f);
@@ -151,14 +178,29 @@ static void resolveCompanionPath(char* out, size_t outSize)
             while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == ' ')) {
                 line[--len] = '\0';
             }
-            if (len > 0) {
-                _strcpy(out, outSize, line);
-                return;
-            }
+            /* CP_ACP, nie UTF-8: instalator (NSIS FileWrite) zapisuje stroną kodową
+             * systemu. Czytane jako UTF-8 psuło uruchomienie każdemu, kto ma
+             * polską literę w nazwie użytkownika Windows. */
+            if (len > 0 && MultiByteToWideChar(CP_ACP, 0, line, -1, out, outChars) > 0) return;
         }
     }
 
-    _snprintf_s(out, outSize, _TRUNCATE, "%s%s", pluginDir, COMPANION_RELATIVE);
+    _snwprintf_s(out, outChars, _TRUNCATE, L"%s%s", pluginDirW, COMPANION_RELATIVE);
+}
+
+/*
+ * Nick i identyfikator serwera to CUDZY tekst wstawiany w cudzysłowy. Cudzysłów
+ * w środku (albo ukośnik na końcu) zamykał argument, a reszta stawała się
+ * osobnymi przełącznikami aplikacji — także takimi, które uruchamiają programy.
+ *
+ * shortcut: nick z " albo \ widać w lobby z ' i /, pełne cytowanie, gdy to komuś przeszkodzi.
+ */
+static void neutralizeQuoting(wchar_t* text)
+{
+    for (; *text; text++) {
+        if (*text == L'"') *text = L'\'';
+        if (*text == L'\\') *text = L'/';
+    }
 }
 
 /*
@@ -171,17 +213,17 @@ static void resolveCompanionPath(char* out, size_t outSize)
  * połączonymi z tym samym serwerem na różne sposoby.
  */
 /*
- * UTF-8 z Client API na UTF-16 dla WinAPI. Pusty napis przy braku wejścia,
- * żeby wołający nie musiał sprawdzać NULL-a przy każdym użyciu.
+ * Kanal bierzemy z getChannelOfClient dla NASZEGO klienta, a nie z tego,
+ * na ktorym kliknieto menu. Stare zachowanie (selectedItemID) bylo
+ * przyczyna objawu "osoba wyszla, wrocila i trafila do innego lobby":
+ * wystarczylo kliknac prawym na innym kanale w drzewie niz ten, w ktorym
+ * sie siedzi, zeby policzyc inny pokoj. Udostepnianie "do innego kanalu"
+ * jest zawsze pomylka, wiec tej mozliwosci po prostu nie ma.
+ *
+ * Pozycja w menu zostaje na KANALE, bo tam ludzie ja znaja, a etykieta
+ * "Udostepnij ekran" nigdy nie obiecywala klikniętego kanalu.
  */
-static void utf8ToWide(const char* utf8, wchar_t* out, int outChars)
-{
-    if (!utf8 || MultiByteToWideChar(CP_UTF8, 0, utf8, -1, out, outChars) == 0) {
-        out[0] = L'\0';
-    }
-}
-
-static void launchCompanion(uint64 serverConnectionHandlerID, uint64 channelID)
+static void launchCompanion(uint64 serverConnectionHandlerID)
 {
     char* serverUid = NULL;
     char* nickname  = NULL;
@@ -192,38 +234,59 @@ static void launchCompanion(uint64 serverConnectionHandlerID, uint64 channelID)
         return;
     }
 
-    if (ts3.getClientID(serverConnectionHandlerID, &myClientID) == ERROR_ok) {
-        /* Nick jest opcjonalny: bez niego serwer sygnalizacyjny nada zastępczy
-         * "Uzytkownik N", więc brak nicku nie może blokować uruchomienia. */
-        ts3.getClientVariableAsString(serverConnectionHandlerID, myClientID, CLIENT_NICKNAME, &nickname);
+    /*
+     * Ten odczyt byl dotad opcjonalny (sluzyl tylko nickowi). Od 0.2.0 jest
+     * KONIECZNY, bo bez numeru klienta nie da sie zapytac o kanal obecnosci.
+     */
+    if (ts3.getClientID(serverConnectionHandlerID, &myClientID) != ERROR_ok) {
+        ts3.logMessage("Nie udalo sie odczytac wlasnego ID klienta", LogLevel_ERROR, "TS3ScreenShare", serverConnectionHandlerID);
+        ts3.freeMemory(serverUid);
+        return;
     }
 
-    char exePath[MAX_PATH];
-    resolveCompanionPath(exePath, sizeof(exePath));
+    /*
+     * Gdy to zawiedzie, NIE uruchamiamy aplikacji i nie cofamy sie do
+     * klikniętego kanalu. Cofniecie wygladaloby na ostroznosc, a po cichu
+     * przywracaloby dokladnie ten blad, ktory ta wersja naprawia — czlowiek
+     * dostalby lobby i nie mialby pojecia, ze jest w zlym.
+     */
+    uint64 channelID = 0;
+    if (ts3.getChannelOfClient(serverConnectionHandlerID, myClientID, &channelID) != ERROR_ok || channelID == 0) {
+        ts3.logMessage("Nie udalo sie odczytac kanalu, w ktorym jestes — nie uruchamiam aplikacji", LogLevel_ERROR, "TS3ScreenShare", serverConnectionHandlerID);
+        ts3.freeMemory(serverUid);
+        return;
+    }
+
+    /* Nick jest opcjonalny: bez niego serwer sygnalizacyjny nada zastępczy
+     * "Uzytkownik N", więc brak nicku nie może blokować uruchomienia. */
+    ts3.getClientVariableAsString(serverConnectionHandlerID, myClientID, CLIENT_NICKNAME, &nickname);
 
     /*
      * Client API TS3 oddaje napisy w UTF-8, a CreateProcessA interpretuje je
      * według systemowej strony kodowej (w Polsce 1250). Nick "Michał" docierał
      * przez to do companion app jako "MichaÅ‚". Dlatego całą linię poleceń
      * budujemy w UTF-16 i wołamy wersję W.
-     *
-     * Dotyczy też ścieżki: getPluginPath zwraca UTF-8, więc katalog użytkownika
-     * z polskimi znakami psuł uruchomienie w ogóle.
      */
     wchar_t exePathW[MAX_PATH];
     wchar_t serverUidW[256];
     wchar_t nicknameW[128];
-    utf8ToWide(exePath, exePathW, MAX_PATH);
+    resolveCompanionPath(exePathW, MAX_PATH);
     utf8ToWide(serverUid, serverUidW, 256);
     utf8ToWide(nickname, nicknameW, 128);
+    neutralizeQuoting(serverUidW);
+    neutralizeQuoting(nicknameW);
 
     /* Cudzysłowy wokół ścieżki i nicku: obie potrafią zawierać spacje. */
     wchar_t cmdline[2048];
+    wchar_t versionW[32];
+    utf8ToWide(SCREENSHARE_PLUGIN_VERSION, versionW, 32);
+
     _snwprintf_s(cmdline, 2048, _TRUNCATE,
-                 L"\"%s\" --ts3-server=\"%s\" --channel=%llu%s%s%s",
+                 L"\"%s\" --ts3-server=\"%s\" --channel=%llu --plugin-version=%s%s%s%s",
                  exePathW,
                  serverUidW,
                  (unsigned long long)channelID,
+                 versionW,
                  nickname ? L" --nick=\"" : L"",
                  nickname ? nicknameW : L"",
                  nickname ? L"\"" : L"");
@@ -240,10 +303,13 @@ static void launchCompanion(uint64 serverConnectionHandlerID, uint64 channelID)
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     } else {
-        char err[512];
+        const DWORD error = GetLastError();
+        char        exePath[MAX_PATH * 3]; /* UTF-8: do trzech bajtów na znak UTF-16 */
+        char        err[sizeof(exePath) + 100];
+        WideCharToMultiByte(CP_UTF8, 0, exePathW, -1, exePath, sizeof(exePath), NULL, NULL);
         _snprintf_s(err, sizeof(err), _TRUNCATE,
                     "Nie udało się uruchomić companion app (błąd %lu): %s",
-                    GetLastError(), exePath);
+                    error, exePath);
         ts3.logMessage(err, LogLevel_ERROR, "TS3ScreenShare", serverConnectionHandlerID);
         ts3.printMessageToCurrentTab("[TS3 Screen Share] Nie udalo sie uruchomic aplikacji udostepniania.");
     }
@@ -256,6 +322,11 @@ PLUGINS_EXPORTDLL void ts3plugin_onMenuItemEvent(uint64 serverConnectionHandlerI
 {
     if (type != PLUGIN_MENU_TYPE_CHANNEL || menuItemID != MENU_ID_SHARE) return;
 
-    /* selectedItemID to ID kanału, na którym kliknięto menu. */
-    launchCompanion(serverConnectionHandlerID, selectedItemID);
+    /*
+     * selectedItemID (kanal, na ktorym kliknieto) jest CELOWO ignorowany od
+     * 0.2.0 — pokoj liczy sie z kanalu obecnosci, patrz launchCompanion.
+     * Parametr zostaje w sygnaturze, bo narzuca ja TeamSpeak.
+     */
+    (void)selectedItemID;
+    launchCompanion(serverConnectionHandlerID);
 }

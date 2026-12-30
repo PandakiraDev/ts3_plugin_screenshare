@@ -45,24 +45,24 @@ ich nie parsuje. Dzięki temu krok 3 (WebRTC) nie wymaga ruszania serwera.
 
 | Wiadomość | Znaczenie |
 | --- | --- |
-| `{ type: 'join', roomId, displayName? }` | Wejście do pokoju. `displayName` = nick z TS3 |
-| `{ type: 'start-stream' }` | Zgłoszenie nadawania; odmowa, gdy ktoś już nadaje |
-| `{ type: 'stop-stream' }` | Koniec nadawania; tylko nadający |
-| `{ type: 'signal', to, payload }` | Przekaż `payload` do peera `to` w moim pokoju |
+| `{ type: 'join', roomId, displayName?, apiKey? }` | Wejście do pokoju, raz na połączenie. `displayName` = nick z TS3 |
+| `{ type: 'start-stream', kind }` | Zgłoszenie nadawania; `kind` to `'screen'` albo `'camera'` |
+| `{ type: 'stop-stream', kind }` | Koniec nadawania; tylko nadający |
+| `{ type: 'signal', to, payload }` | Przekaż `payload` do peera `to` w moim pokoju. Do samego siebie = puls (niżej) |
 
 ### Serwer → klient
 
 | Wiadomość | Kiedy |
 | --- | --- |
-| `{ type: 'joined', peerId, displayName, peers, streamerId }` | Odpowiedź na `join`. `peers` to `{peerId, displayName}[]`, `streamerId` = kto nadaje (albo `null`) |
+| `{ type: 'joined', peerId, displayName, peers, streams }` | Odpowiedź na `join`. `peers` to `{peerId, displayName}[]`, `streams` to `{peerId, kind}[]` |
 | `{ type: 'peer-joined', peerId, displayName }` | Ktoś dołączył do mojego pokoju |
 | `{ type: 'peer-left', peerId }` | Ktoś się rozłączył |
-| `{ type: 'stream-started', peerId }` | Ktoś zaczął nadawać. Dla zgłaszającego to potwierdzenie |
-| `{ type: 'stream-stopped', peerId }` | Nadawanie się skończyło (albo nadający się rozłączył) |
+| `{ type: 'stream-started', peerId, kind }` | Ktoś zaczął nadawać. Dla zgłaszającego to potwierdzenie |
+| `{ type: 'stream-stopped', peerId, kind }` | Nadawanie się skończyło (albo nadający się rozłączył) |
 | `{ type: 'signal', from, payload }` | Sygnał od peera `from` |
 | `{ type: 'error', message }` | Coś było nie tak; połączenie zostaje otwarte |
 
-`streamerId` w odpowiedzi na `join` jest kluczowy: bez niego dołączający w
+`streams` w odpowiedzi na `join` jest kluczowe: bez niego dołączający w
 trakcie transmisji czekałby na `stream-started`, które dawno przeszło, i wszedłby
 do pustego lobby mimo trwającego streamu.
 
@@ -102,33 +102,49 @@ gotowy klucz.
 - Pokój jest granicą widoczności. Sygnał do peera z innego pokoju dostaje ten sam
   błąd co peer nieistniejący — nie zdradzamy, że taki peer w ogóle jest.
 - Sygnał idzie **tylko** do adresata, nigdy rozgłoszeniowo.
-- **Jeden nadający na pokój** (MVP). Drugi `start-stream` dostaje `error`
-  z komunikatem, ale **zostaje w pokoju i dalej ogląda** — to nie wyrzuca go
-  z lobby. Egzekwowane na serwerze, nie w UI, bo dwie osoby mogą kliknąć
-  „udostępnij" w tej samej chwili. Wielu naraz = usunięcie tego jednego bloku
-  w `server.ts`.
+- Nadawać może dowolnie wiele osób naraz, a każda osobno ekran i kamerę.
 - `stop-stream` od kogoś, kto nie nadaje, jest odrzucane — inaczej dowolny widz
   mógłby zrzucić cudzą transmisję.
 - Rozłączenie nadającego zwalnia miejsce. Bez tego zamknięcie okna blokowałoby
   kanał na zawsze.
 - Liczba oglądających nie jest limitowana.
-- Żadna zła ramka nie zrywa połączenia ani nie wywraca serwera — zawsze wraca `error`.
-- Brak persystencji i brak auth (świadomie, zgodnie z brief).
+- Zła treść wiadomości wraca jako `error` i niczego nie zrywa. Zepsuta ramka albo
+  wiadomość ponad 256 KiB zamyka połączenie nadawcy. Żadna nie wywraca serwera.
+- Klucze dostępu są opcjonalne: bez zmiennej `API_KEYS` wchodzi każdy, kto zna adres.
+- Brak persystencji: restart serwera czyści pokoje, a aplikacje wracają do nich same.
+
+## Darmowy Render: co zmierzono (2026-12-30)
+
+- **Usypia usługę po ~15 minutach bez wiadomości od klientów**, także wtedy, gdy ktoś
+  siedzi w lobby: milczące połączenie zostało zerwane po 15,2 min (kod 1006, dwa razy).
+- **Budzi się 18–22 s**, a próba pół minuty po zaśnięciu potrafi dostać odmowę, więc
+  aplikacja ponawia aż do skutku.
+- **Nie przepuszcza pingów protokołu.** Serwer wysyła je co 30 s, a do klienta nie
+  dotarł ani jeden: odpowiada na nie pośrednik. Nie mówią więc, czy klient żyje.
+
+Dlatego aplikacja co 20 s wysyła puls: zwykły `signal` do samej siebie, który serwer
+odsyła. Trzyma on usługę na nogach (z pulsem połączenie dalej żyło po 16,5 min), mówi
+aplikacji, że serwer ją słyszy, a serwerowi, że klient jest: kto wysyłał puls i zamilkł
+na pięć rund (150 s), zostaje rozłączony.
+
+Darmowy plan daje [750 godzin pracy miesięcznie](https://render.com/docs/free) na całe
+konto. Ta usługa czuwająca bez przerwy zużyje najwyżej 744, ale druga obok już się nie
+zmieści, a po wyczerpaniu godzin Render zatrzymuje wszystkie do końca miesiąca.
 
 ## Testy
 
-50 testów, pisane test-first (`test/`). Używają prawdziwego serwera na porcie
+Pisane test-first (`test/`). Używają prawdziwego serwera na porcie
 efemerycznym i prawdziwych klientów WebSocket — bez mocków.
 
 ```bash
 npm test
 ```
 
-Pokrycie zachowań: dołączanie, lista peerów i `streamerId` przy wejściu, izolacja
-pokojów, zgłaszanie i zwalnianie nadawania (także przez rozłączenie), przejęcie
-nadawania przez kogoś innego, przekazywanie sygnałów bez wycieku do pozostałych,
-rozłączenia, walidacja wejścia (zły JSON, złe typy, brakujące pola, `null`,
-tablica) oraz format `roomId`.
+Pokrycie zachowań: dołączanie, lista peerów i `streams` przy wejściu, izolacja
+pokojów, zgłaszanie i zwalnianie nadawania (także przez rozłączenie), przekazywanie
+sygnałów bez wycieku do pozostałych, rozłączenia i puls, klucze dostępu, walidacja
+wejścia (zły JSON, złe typy, brakujące pola, `null`, tablica, zepsuta ramka) oraz
+format `roomId`.
 
 ## Czego tu nie ma
 TURN/coturn dojdzie osobno — i to tam,

@@ -254,10 +254,18 @@ export class LobbySession {
    */
   private readonly lastFreezeSample = new Map<string, { totalMs: number; at: number }>()
 
+  /**
+   * `previous` to sesja sprzed zerwania połączenia: przejmujemy to, co nadawała,
+   * żeby po powrocie nikt nie musiał drugi raz klikać „Udostępnij ekran".
+   * Połączenia zestawiamy od nowa, bo serwer nadał nam nowy identyfikator.
+   */
   constructor(
     private readonly signaling: SignalingClient,
-    private readonly callbacks: LobbyCallbacks
-  ) {}
+    private readonly callbacks: LobbyCallbacks,
+    previous?: LobbySession | null
+  ) {
+    for (const [kind, stream] of previous?.localStreams ?? []) this.localStreams.set(kind, stream)
+  }
 
   get isStreaming(): boolean {
     return this.localStreams.size > 0
@@ -268,6 +276,12 @@ export class LobbySession {
     for (const peer of joined.peers) this.peers.set(peer.peerId, peer.displayName)
     for (const ref of joined.streams) {
       this.streamerRefs.set(connectionKey(ref.peerId, ref.kind), ref)
+    }
+    // Strumienie przejęte po poprzedniej sesji wpisujemy od razu, przed
+    // potwierdzeniem serwera: interfejs, który przez chwilę zobaczyłby „nie
+    // nadaję", włączyłby kamerę drugi raz.
+    for (const kind of this.localStreams.keys()) {
+      this.streamerRefs.set(connectionKey(this.myPeerId, kind), { peerId: this.myPeerId, kind })
     }
     this.emitStreamers()
     this.emitPeers()
@@ -317,6 +331,12 @@ export class LobbySession {
     this.signaling.on('signal', (from, payload) => {
       void this.onSignal(from, payload as SignalPayload)
     })
+
+    for (const kind of this.localStreams.keys()) {
+      // Zgłoszenie padnie tylko razem z połączeniem, a wtedy ponowi je następna sesja.
+      this.signaling.startStream(kind).catch(() => {})
+      for (const peerId of this.peers.keys()) void this.callPeer(peerId, kind)
+    }
   }
 
   private emitStreamers(): void {
@@ -381,6 +401,10 @@ export class LobbySession {
   async stopStream(kind: StreamKind): Promise<void> {
     this.localStreams.delete(kind)
     for (const peerId of [...this.peers.keys()]) this.dropOutgoing(peerId, kind)
+    // Bez czekania na potwierdzenie: przy zerwanym połączeniu nie przyjdzie,
+    // a przycisk dalej twierdziłby, że nadajemy.
+    this.streamerRefs.delete(connectionKey(this.myPeerId, kind))
+    this.emitStreamers()
     await this.signaling.stopStream(kind)
   }
 
@@ -499,9 +523,8 @@ export class LobbySession {
    * sprawdzeniem i wysyłką oferty stoją DWA `await` (`createOffer`
    * i `setLocalDescription`) — okno na wyjście jest więc realne.
    *
-   * Czym kończy się oferta do nieobecnego, stoi przy `subscribeTo`: serwer
-   * odbija ją błędem `Nieznany peer: <id>`, a ten — jako niezaadresowany —
-   * wywraca NAJSTARSZE wiszące żądanie, czyli zupełnie inną operację.
+   * Oferta do nieobecnego zostawiłaby połączenie, którego nic już nie zamknie:
+   * jego `peer-left` jest za nami.
    */
   private async callPeer(peerId: string, kind: StreamKind): Promise<void> {
     const key = connectionKey(peerId, kind)
@@ -631,8 +654,7 @@ export class LobbySession {
     // w `closeIncoming`: gałąź `offer` woła je przy każdej renegocjacji
     // i kafelek mrugałby za każdym razem.
     this.callbacks.onRemoteStream(peerId, kind, null)
-    // Nieobecnemu nie ma czego mówić, a sygnał do niego kończy się u serwera
-    // błędem — dlaczego to boli, stoi w `subscribeTo` niżej.
+    // Nieobecnemu nie ma czego mówić.
     if (!this.peers.has(peerId)) return
     this.signaling.signal(peerId, unsubscribePayload(kind))
   }
@@ -642,11 +664,7 @@ export class LobbySession {
    * ścieżką `onSignal`, więc odbiór odtwarza się tak samo jak za pierwszym
    * razem — bez osobnego trybu „ponownego podłączenia".
    *
-   * Osoba mogła wyjść między ukryciem i odkryciem. Sygnał do nieobecnego
-   * serwer odbija komunikatem `Nieznany peer: <id>`, a `SignalingClient`
-   * przypisuje taki błąd NAJSTARSZEMU oczekującemu żądaniu
-   * (`takeOldestPending`) — trafiłby więc np. we właśnie włączaną kamerę
-   * i wywrócił ją komunikatem o kimś zupełnie innym.
+   * Osoba mogła wyjść między ukryciem i odkryciem — wtedy nie ma kogo prosić.
    */
   subscribeTo(peerId: string, kind: StreamKind): void {
     if (!this.peers.has(peerId)) return

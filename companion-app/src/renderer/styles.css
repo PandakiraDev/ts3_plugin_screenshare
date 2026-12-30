@@ -1637,3 +1637,13 @@ h3 {
 .diag-log__line--error {
   color: #ff9a9d;
 }
+
+/* Ostrzeżenie o starej wtyczce TS3, obok odcisku palca lobby.
+   Bursztyn jak `.app__connection`, bo to ostrzeżenie, nie błąd — aplikacja
+   działa, tylko może policzyć inny pokój niż reszta. Kolor NIE jest jedynym
+   nośnikiem: znak ostrzegawczy odróżnia ten stan sam, także po skopiowaniu
+   wiersza i w drzewie dostępności (jest w `aria-label`). */
+.peers__room-warn {
+  color: #f0b254;
+  cursor: help;
+}

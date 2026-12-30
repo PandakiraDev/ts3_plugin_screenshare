@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import type { SignalingServer } from '../src/server.js'
 import { ROOM_A, startTestServer, TestClient } from './helpers.js'
 
@@ -39,6 +39,8 @@ const badMessages: [string, unknown][] = [
   ['signal z to nie-stringiem', { type: 'signal', to: 7, payload: {} }],
   ['wiadomość bez typu', { roomId: ROOM_A }],
   ['tablica zamiast obiektu', [1, 2, 3]],
+  // `String()` na takim obiekcie rzuca wyjątek — kiedyś ubijał cały proces.
+  ['typ, którego nie da się zamienić na tekst', { type: { toString: 1, valueOf: 1 } }],
   ['goły null', null]
 ]
 
@@ -125,4 +127,67 @@ test('poprawny rodzaj strumienia przechodzi', async () => {
   client.send({ type: 'start-stream', kind: 'camera' })
 
   expect(await client.next()).toEqual({ type: 'stream-started', peerId, kind: 'camera' })
+})
+
+/*
+ * Serwer jest jeden dla wszystkich lobby, więc wyjątek wywołany przez jedną
+ * osobę gasi go każdemu. Dołączający dostają wtedy „Nie udało się połączyć",
+ * dopóki hosting nie podniesie procesu.
+ */
+describe('jeden klient nie może zabrać serwera pozostałym', () => {
+  /** Pokój z obserwatorem i drugą osobą, która zaraz coś zepsuje. */
+  async function roomWithTroublemaker(): Promise<{
+    bystander: TestClient
+    troublemaker: TestClient
+    troublemakerId: string
+  }> {
+    const bystander = await connect()
+    await join(bystander, ROOM_A)
+    const troublemaker = await connect()
+    const troublemakerId = await join(troublemaker, ROOM_A)
+    await bystander.next() // peer-joined
+    return { bystander, troublemaker, troublemakerId }
+  }
+
+  test('ramka łamiąca protokół rozłącza tylko nadawcę', async () => {
+    const { bystander, troublemaker, troublemakerId } = await roomWithTroublemaker()
+
+    // Tekst „hi" bez maski: klientowi nie wolno takiej ramki wysłać.
+    troublemaker.sendBytes([0x81, 0x02, 0x68, 0x69])
+
+    expect(await bystander.next()).toEqual({ type: 'peer-left', peerId: troublemakerId })
+    await join(await connect(), ROOM_A)
+  })
+
+  test('za duża wiadomość rozłącza tylko nadawcę', async () => {
+    const { bystander, troublemaker, troublemakerId } = await roomWithTroublemaker()
+
+    troublemaker.sendRaw('x'.repeat(1024 * 1024))
+
+    expect(await bystander.next()).toEqual({ type: 'peer-left', peerId: troublemakerId })
+    await join(await connect(), ROOM_A)
+  })
+
+  test('zagnieżdżenie, którego nie da się odesłać, kończy się błędem u nadawcy', async () => {
+    const { bystander, troublemaker, troublemakerId } = await roomWithTroublemaker()
+    const depth = 50_000
+    const payload = '['.repeat(depth) + ']'.repeat(depth)
+
+    troublemaker.sendRaw(`{"type":"signal","to":"${troublemakerId}","payload":${payload}}`)
+
+    expect((await troublemaker.next()).type).toBe('error')
+    await bystander.expectSilence()
+  })
+
+  test('drugie dołączenie na tym samym gnieździe nie zostawia ducha w pokoju', async () => {
+    const { bystander, troublemaker, troublemakerId } = await roomWithTroublemaker()
+
+    troublemaker.send({ type: 'join', roomId: ROOM_A })
+
+    expect((await troublemaker.next()).type).toBe('error')
+    troublemaker.close()
+    // Bez tej blokady obserwator dostałby tu `peer-joined` drugiego wcielenia,
+    // a pierwsze zostałoby na liście do restartu serwera.
+    expect(await bystander.next()).toEqual({ type: 'peer-left', peerId: troublemakerId })
+  })
 })

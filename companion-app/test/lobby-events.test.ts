@@ -214,9 +214,8 @@ test('wpis błędu niesie komunikat bez przerabiania', () => {
 // --- zerwane gniazdo do serwera -------------------------------------------
 
 test('zerwanie połączenia z serwerem daje dokładnie jeden wpis o poziomie błędu', () => {
-  // To jest NAJWAŻNIEJSZY wiersz przy „nagle wszystko stanęło": aplikacja
-  // wygląda wtedy na połączoną, bo ani `connection`, ani `error` się nie
-  // zmienia, a lobby jest od tej chwili głuche.
+  // To jest NAJWAŻNIEJSZY wiersz przy „nagle wszystko stanęło": obraz idzie
+  // dalej, a lobby jest od tej chwili głuche.
   const entries = signalingClosedEntries(false, true, 7)
   expect(entries).toHaveLength(1)
   expect(entries[0]?.level).toBe('error')
@@ -227,22 +226,23 @@ test('wpis o zerwaniu mówi dokładnie to zdanie', () => {
   // Dokładny napis, nie kształt: ten wiersz czyta człowiek, który nie zna kodu,
   // i po nim ma wiedzieć, że dalsza cisza w lobby nie jest ciszą w pokoju.
   expect(signalingClosedEntries(false, true, 0)[0]?.text).toBe(
-    'Połączenie z serwerem sygnalizacyjnym zerwane — wejścia, wyjścia i nowe transmisje nie będą już widoczne'
+    'Połączenie z serwerem sygnalizacyjnym zerwane — do czasu powrotu wejścia, wyjścia i nowe transmisje nie będą widoczne'
   )
 })
 
 test('powtórzone zerwanie bez odzyskania połączenia nie mnoży wpisów', () => {
-  // Pole jest STANEM gniazda, nie kolejką zdarzeń: dopóki nikt nie zaczął
-  // nowej próby połączenia, nie ma nowej informacji do zapisania.
+  // Pole jest STANEM gniazda, nie kolejką zdarzeń: dopóki połączenie nie
+  // wróciło, nie ma nowej informacji do zapisania.
   expect(signalingClosedEntries(true, true, 1)).toEqual([])
 })
 
-test('nowa próba połączenia nie daje wpisu o powrocie', () => {
-  // Wyzerowanie pola to sprzątnięcie przed kolejną próbą, a nie zdarzenie
-  // w lobby — ta sama reguła co przy czyszczeniu `error` na `null`. Wpis
-  // „połączono" musiałby czytać `connection`, czego ten dziennik świadomie nie
-  // robi (patrz nagłówek przy `signalingClosedEntries`).
-  expect(signalingClosedEntries(true, false, 1)).toEqual([])
+test('odzyskane połączenie zostawia wpis, i nie jako błąd', () => {
+  // Bez niego dziennik kończyłby się zerwaniem, a czytający uznałby wszystko,
+  // co niżej, za skutek awarii, która dawno minęła.
+  const entries = signalingClosedEntries(true, false, 1)
+  expect(entries).toHaveLength(1)
+  expect(entries[0]?.level).toBe('event')
+  expect(entries[0]?.text).toBe('Połączenie z serwerem sygnalizacyjnym odzyskane')
 })
 
 test('gniazdo całą sesję sprawne nie daje żadnego wpisu', () => {

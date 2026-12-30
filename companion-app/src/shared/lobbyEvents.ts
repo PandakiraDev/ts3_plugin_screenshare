@@ -207,59 +207,26 @@ export function errorEntry(message: string, at: number): LogEntry {
   return entry(at, 'error', message)
 }
 
-/**
- * Zdanie o zerwanym gnieździe — osobna stała, bo pilnuje go test dokładnym
- * napisem, a nie kształtem.
- *
- * Mówi też, CO Z TEGO WYNIKA, a nie tylko co się stało: „zerwane" bez drugiej
- * połowy zdania czyta się jak chwilowe potknięcie, a to jest trwała głuchota
- * tego okna — nic w aplikacji nie ponawia tego połączenia.
- */
+/** Mówi też, CO Z TEGO WYNIKA: do powrotu cisza w dzienniku nie jest ciszą w pokoju. */
 const SIGNALING_CLOSED_TEXT =
-  'Połączenie z serwerem sygnalizacyjnym zerwane — wejścia, wyjścia i nowe transmisje nie będą już widoczne'
+  'Połączenie z serwerem sygnalizacyjnym zerwane — do czasu powrotu wejścia, wyjścia i nowe transmisje nie będą widoczne'
+const SIGNALING_BACK_TEXT = 'Połączenie z serwerem sygnalizacyjnym odzyskane'
 
 /**
- * Wpis o zerwaniu gniazda do serwera sygnalizacyjnego.
+ * Wpisy o utracie i odzyskaniu połączenia z serwerem.
  *
- * PO CO TO JEST. `SignalingClient` emituje zamknięcie gniazda, ale do 0.3.4
- * nikt tego zdarzenia nie subskrybował — ani sesja WebRTC, ani `useLobby`.
- * Skutek: gdy gniazdo padało PO udanym wejściu do pokoju, ani `connection`, ani
- * `error` się nie zmieniało, więc aplikacja wyglądała na połączoną, choć była
- * głucha, a dziennik milczał o najważniejszej przyczynie „nagle wszystko
- * stanęło". Nie pomagało odrzucenie czekających żądań (`failPending`): po
- * wejściu wiszą tam już tylko zgłoszenia start/stop strumienia, a ich komunikat
- * ląduje w LOKALNYM stanie `LobbyView` (`cameraError`, `startError`), nie
- * w `lobby.state.error`. Jedyny przypadek, który dziennik widział wcześniej, to
- * zerwanie W TRAKCIE wejścia — wtedy odrzucone `join` idzie przez `error`, ale
- * tam połączenia jeszcze nie było. Po wejściu ten wpis jest jedynym śladem.
- *
- * BOOLEAN, A NIE NAPIS — i to jest świadome rozstrzygnięcie, nie przypadek.
- * Przy `error` znana szpara bierze się z tego, że JEDNO nadpisywane pole gubi
- * drugi identyczny komunikat (opis przy `lobbyLogEntries`). Tutaj tej szpary
- * nie ma, bo pole nie niesie treści: możliwa jest dokładnie jedna informacja
- * („gniazdo padło"), a zdarzenie `close` pojedynczego gniazda WebSocket odpala
- * się najwyżej raz. Drugie zerwanie wymaga drugiego gniazda, a nowe gniazdo
- * powstaje tylko po wyzerowaniu pola przez nową próbę połączenia — więc każde
- * faktyczne zerwanie ma własny wpis i nic się nie gubi.
- *
- * CZEGO TU NIE MA. Wpisu „połączono z serwerem": wyzerowanie pola to
- * sprzątnięcie przed kolejną próbą, a nie zdarzenie w lobby (ta sama reguła co
- * przy czyszczeniu `error` na `null`). Nie ma też wpisu o nieudanym PIERWSZYM
- * połączeniu — tam gniazdo nigdy się nie otwiera, więc nie ma czego zamykać,
+ * Nieudane PIERWSZE połączenie tu nie trafia: nie ma jeszcze czego tracić,
  * a komunikat idzie przez `error`.
- *
- * ZAKRES CELOWO WĄSKI. Ten plik tylko NOTUJE. Zachowanie aplikacji przy
- * zerwanym gnieździe (zmiana `connection`, ponawianie połączenia, komunikat
- * w interfejsie) to osobna decyzja właściciela i mieszanie jej z dziennikiem
- * zmieniłoby to, co widzi użytkownik, w zmianie, która miała tylko zacząć
- * notować. Najpierw dziennik ma pokazać, czy to naprawdę ta przyczyna.
  */
 export function signalingClosedEntries(
   before: boolean,
   after: boolean,
   at: number
 ): LogEntry[] {
-  return after && !before ? [entry(at, 'error', SIGNALING_CLOSED_TEXT)] : []
+  if (before === after) return []
+  return after
+    ? [entry(at, 'error', SIGNALING_CLOSED_TEXT)]
+    : [entry(at, 'event', SIGNALING_BACK_TEXT)]
 }
 
 /**
@@ -280,8 +247,7 @@ export interface LobbySnapshot {
    *
    * Nie „czy jest zamknięte": zamknięcie na nasze żądanie (wyjście z pokoju,
    * zmiana klucza, podwójne montowanie w `StrictMode`) nie jest awarią i do
-   * dziennika nie trafia. Odsiewa to `useLobby`, bo tylko on wie, czy sam o to
-   * zamknięcie poprosił.
+   * dziennika nie trafia. Odsiewa to `keepConnected`.
    */
   signalingClosed: boolean
 }
