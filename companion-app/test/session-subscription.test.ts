@@ -273,6 +273,10 @@ class FakeTransceiver {
       setParameters: (parameters: RTCRtpSendParameters) => {
         this.parameters = parameters
         return Promise.resolve()
+      },
+      replaceTrack: (next: MediaStreamTrack) => {
+        Object.assign(this.sender, { track: next })
+        return Promise.resolve()
       }
     } as unknown as RTCRtpSender
   }
@@ -699,6 +703,11 @@ function requestedCodecs(): (unknown[] | null)[] {
   return onlyConnection().transceivers.map((transceiver) => transceiver.codecs)
 }
 
+/** Podpowiedź na obrazie, który właśnie bierze jedyny nadajnik. */
+function sentHint(): string | undefined {
+  return onlyConnection().transceivers[0]?.sender.track?.contentHint
+}
+
 /** Rodzaje wysłanych wiadomości, w kolejności. */
 function sentKinds(sent: Harness['sent']): unknown[] {
   return sent.map((message) => message.payload['kind'])
@@ -721,6 +730,18 @@ test('gdy karta koduje, ekran prosi o H.264 High — na ścieżce obrazu, nie d�
     expect(sentKinds(sent)).toEqual(['offer'])
   }))
 
+test('ekran z karty dostaje podpowiedź `motion`, także po podmianie obrazu', () =>
+  withFakeConnections(async () => {
+    cardEncodesH264.mockResolvedValue(true)
+    const { session } = harness()
+    await session.startStream(localVideoStream(), 'screen')
+    await flush()
+    expect(sentHint()).toBe('motion')
+    // Widok woła podmianę nie tylko przy zmianie źródła, ale i zaraz po starcie.
+    await session.replaceStream(localVideoStream(), 'screen')
+    expect(sentHint()).toBe('motion')
+  }))
+
 test('bez kodera w karcie ekran idzie jak dotąd', () =>
   withFakeConnections(async () => {
     const errors: string[] = []
@@ -728,6 +749,7 @@ test('bez kodera w karcie ekran idzie jak dotąd', () =>
     await session.startStream(localVideoStream(), 'screen')
     await flush()
     expect(requestedCodecs()).toEqual([null])
+    expect(sentHint()).toBe('detail')
     expect(sentKinds(sent)).toEqual(['offer'])
     // Brak kodera to zwykły komputer, a nie awaria do zgłaszania.
     expect(errors).toEqual([])

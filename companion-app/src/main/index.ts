@@ -47,13 +47,6 @@ app.on('second-instance', (_event, argv) => {
   window?.focus()
 })
 
-/*
- * Z tym limitem jakości ta sama karta kodowała H.264 raz w 60, raz w 5 kl/s.
- * Nazwa jest wewnętrzna i może przestać działać bez żadnego błędu, więc po
- * podniesieniu Electrona trzeba zmierzyć płynność od nowa.
- */
-app.commandLine.appendSwitch('disable-features', 'MediaFoundationUseSWBRCForH264Desktop')
-
 /**
  * Budżet miniaturki jest kwadratowy celowo. Electron skaluje z zachowaniem
  * proporcji, więc prostokątne 320×180 dawało pionowemu monitorowi ledwie 101px

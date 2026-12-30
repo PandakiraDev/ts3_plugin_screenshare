@@ -163,15 +163,12 @@ class CandidateBuffer {
 }
 
 /**
- * `detail` trzyma rozdzielczość i czytelność ekranu. Sprawdzony wariant
- * `motion` kazał koderowi bronić płynności kosztem obrazu i zbijał go do
- * 480×270 — przy udostępnianiu ekranu nie do użytku. Kamera to odwrotny
- * przypadek: twarz to ruch, nie drobny druk, więc dla niej `motion` jest
- * właściwym wyborem.
+ * Ekran liczony przez procesor dostaje `detail`, a ekran z karty
+ * (`preferCardCodec`) i kamera `motion`. Rozdzielczości ekranu pilnuje
+ * osobno `degradationPreference` w `applyEncoding`.
  */
-function hintContent(stream: MediaStream, kind: StreamKind): void {
-  const hint = kind === 'screen' ? 'detail' : 'motion'
-  for (const track of stream.getVideoTracks()) track.contentHint = hint
+function hintContent(stream: MediaStream | undefined, hint: 'detail' | 'motion'): void {
+  for (const track of stream?.getVideoTracks() ?? []) track.contentHint = hint
 }
 
 /** Jedno połączenie wraz z opisem tego, czego dotyczy — do odczytu statystyk. */
@@ -382,7 +379,7 @@ export class LobbySession {
   async startStream(stream: MediaStream, kind: StreamKind): Promise<void> {
     await this.signaling.startStream(kind)
     this.localStreams.set(kind, stream)
-    hintContent(stream, kind)
+    hintContent(stream, kind === 'screen' ? 'detail' : 'motion')
     for (const peerId of this.peers.keys()) void this.callPeer(peerId, kind)
   }
 
@@ -393,10 +390,12 @@ export class LobbySession {
    * Renegocjacja zbędna.
    */
   async replaceStream(next: MediaStream, kind: StreamKind): Promise<void> {
-    if (!this.localStreams.has(kind)) return
+    const previous = this.localStreams.get(kind)
+    if (!previous) return
     this.localStreams.set(kind, next)
-    hintContent(next, kind)
     const track = next.getVideoTracks()[0] ?? null
+    // Koder zostaje ten sam, więc podpowiedź też.
+    if (track) track.contentHint = previous.getVideoTracks()[0]?.contentHint ?? ''
     for (const peerId of this.peers.keys()) {
       const connection = this.outgoing.get(connectionKey(peerId, kind))
       if (!connection) continue
@@ -569,6 +568,9 @@ export class LobbySession {
       const codecs = RTCRtpSender.getCapabilities('video')?.codecs ?? []
       const video = connection.getTransceivers().find((t) => t.sender.track?.kind === 'video')
       video?.setCodecPreferences(cardCodecFirst(codecs))
+      // Przy `detail` karta robi z nieruchomego tekstu klatki po 0,7 MB i widz
+      // zostaje do 2 s z tyłu. Przy `motion` ok. 0,1 s, a gra jest tak samo płynna.
+      hintContent(this.localStreams.get('screen'), 'motion')
     } catch (err: unknown) {
       if (connection.signalingState === 'closed') return
       this.callbacks.onError(

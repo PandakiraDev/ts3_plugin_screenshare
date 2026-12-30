@@ -11,8 +11,8 @@
 // Ekran i kamera to DWA niezalezne RTCPeerConnection (connectionKey w
 // session.ts). Rozroznienie, ktore polaczenie jest czym, NIE moze isc po
 // rozdzielczosci — w wariancie kamera=1080p oba maja 1920x1080. Idzie po
-// `track.contentHint`, ktory `hintContent()` w session.ts ustawia na 'detail'
-// dla ekranu i 'motion' dla kamery, zanim jeszcze track trafi do sendera.
+// `degradationPreference`, ktore `applyEncoding()` w session.ts ustawia na
+// 'maintain-resolution' dla ekranu i 'maintain-framerate' dla kamery.
 //
 // CPU procesu: Menedzer Zadan nie da sie odczytac bez klikania, wiec liczymy
 // przez PowerShell. `Get-Process` zwraca `.CPU` = sumaryczny czas procesora
@@ -247,7 +247,7 @@ async function configureQuality(cdp) {
 
 /**
  * Staty nadawcze osobno dla kazdej sciezki (ekran/kamera), rozroznione po
- * `contentHint` sendera — patrz komentarz na gorze pliku. Brak polegania na
+ * `degradationPreference` — patrz komentarz na gorze pliku. Brak polegania na
  * frameWidth/frameHeight, bo przy kamerze=1080p oba sa identyczne.
  */
 const SENDER_STATS_BY_KIND = `(async () => {
@@ -255,7 +255,8 @@ const SENDER_STATS_BY_KIND = `(async () => {
   for (const pc of window.__pcs || []) {
     const videoSender = pc.getSenders().find(s => s.track && s.track.kind === 'video')
     if (!videoSender) continue
-    const streamKind = videoSender.track.contentHint === 'detail' ? 'screen' : 'camera'
+    const preference = videoSender.getParameters().degradationPreference
+    const streamKind = preference === 'maintain-resolution' ? 'screen' : 'camera'
     const stats = await pc.getStats()
     const codecs = new Map()
     stats.forEach(s => { if (s.type === 'codec') codecs.set(s.id, s.mimeType) })
