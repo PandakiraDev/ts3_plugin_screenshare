@@ -13,7 +13,7 @@ const RESOLUTION_OPTIONS: { value: ResolutionPreset; label: string }[] = [
   { value: '720p', label: '720p' },
   { value: '1080p', label: '1080p' },
   { value: '1440p', label: '1440p' },
-  { value: 'source', label: 'Źródło (natywna)' }
+  { value: 'source', label: 'Źródło (natywna, do 4K)' }
 ]
 
 const FPS_OPTIONS: FpsPreset[] = [30, 60]

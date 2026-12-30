@@ -46,6 +46,13 @@ app.on('second-instance', (_event, argv) => {
   window?.focus()
 })
 
+/*
+ * Z tym limitem jakości ta sama karta kodowała H.264 raz w 60, raz w 5 kl/s.
+ * Nazwa jest wewnętrzna i może przestać działać bez żadnego błędu, więc po
+ * podniesieniu Electrona trzeba zmierzyć płynność od nowa.
+ */
+app.commandLine.appendSwitch('disable-features', 'MediaFoundationUseSWBRCForH264Desktop')
+
 /**
  * Budżet miniaturki jest kwadratowy celowo. Electron skaluje z zachowaniem
  * proporcji, więc prostokątne 320×180 dawało pionowemu monitorowi ledwie 101px
@@ -290,7 +297,8 @@ app.whenReady().then(() => {
   session.defaultSession.setDisplayMediaRequestHandler(
     (_request, callback) => {
       void desktopCapturer
-        .getSources({ types: ['screen', 'window'] })
+        // Zerowy rozmiar wyłącza miniatury: tu potrzebujemy tylko identyfikatorów.
+        .getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })
         // Bez odpowiedzi okno czekałoby na źródło w nieskończoność.
         .catch(() => [])
         .then((sources) => {

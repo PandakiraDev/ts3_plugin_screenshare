@@ -7,9 +7,10 @@ import { createAppAudioTrack, waitForAudioPort } from '../audio/appAudioTrack'
 /**
  * Górny limit dla presetu 'source'. Electron/Chromium potrzebuje jawnego maxWidth/
  * maxHeight — bez nich desktop capture zjeżdża do niskiej rozdzielczości domyślnej.
- * 8K jest ponad każdy realny monitor, więc efektywnie oznacza "nie skaluj".
+ * Szerszego obrazu niż 3840 koder karty nie przyjmie, a procesor daje wtedy ok.
+ * 4 kl/s. Kwadrat, żeby pionowy monitor 4K dalej szedł w pełnym rozmiarze.
  */
-const NATIVE_MAX = { width: 7680, height: 4320 }
+const NATIVE_MAX = { width: 3840, height: 3840 }
 
 /**
  * Standardowe constrainty getDisplayMedia. Identyfikator źródła NIE idzie tędy —

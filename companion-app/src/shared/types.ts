@@ -31,7 +31,7 @@ export interface CaptureSource {
   appIconDataUrl: string | null
 }
 
-/** Presety rozdzielczości; 'source' = natywna rozdzielczość źródła (bez skalowania). */
+/** Presety rozdzielczości; 'source' = natywna rozdzielczość źródła, do 4K. */
 export type ResolutionPreset = '720p' | '1080p' | '1440p' | 'source'
 
 export type FpsPreset = 30 | 60
@@ -66,7 +66,7 @@ export const DEFAULT_QUALITY: QualitySettings = {
   shareAudio: false
 }
 
-/** Wymiary w pikselach dla presetu; null dla 'source' (brak ograniczenia). */
+/** Wymiary w pikselach dla presetu; null dla 'source' (limit ma `useCapture`). */
 export const RESOLUTION_DIMENSIONS: Record<
   ResolutionPreset,
   { width: number; height: number } | null
