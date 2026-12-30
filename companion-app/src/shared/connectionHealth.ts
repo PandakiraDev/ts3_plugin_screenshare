@@ -24,7 +24,7 @@ export const SERVER_WAKING_AFTER_MS = 5_000
 
 /**
  * Od kiedy to już nie jest budzenie. Render podaje na nie około minuty,
- * zmierzone 2026-12-30 po 17 minutach ciszy: 18 s.
+ * zmierzone trzy razy 2026-12-30: 18–22 s.
  */
 export const SERVER_UNREACHABLE_AFTER_MS = 120_000
 
