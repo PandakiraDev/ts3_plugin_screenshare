@@ -14,7 +14,7 @@ import {
 } from '@shared/ipc'
 import { settingsFromUnknown, type SettingsSnapshot } from '@shared/settings'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { parseLaunchArgs, type LaunchParseResult } from '@shared/cli'
+import { parseLaunchArgs, replacesLaunch, type LaunchParseResult } from '@shared/cli'
 import { registerAppAudio } from './audio'
 import { isLogEntry } from '@shared/lobbyLog'
 import { registerDiagnostics, setRecordToDisk } from './diagnosticsRecorder'
@@ -23,11 +23,28 @@ import { readSettings, writeSettings } from './settings'
 import { registerUpdates } from './update'
 
 /**
- * Argumenty czytamy raz przy starcie. W trybie deweloperskim electron-vite
- * podaje ścieżkę projektu jako argument, więc parser i tak musi ignorować
- * wszystko, co nie jest naszą flagą.
+ * W trybie deweloperskim electron-vite podaje ścieżkę projektu jako argument,
+ * więc parser i tak musi ignorować wszystko, co nie jest naszą flagą.
  */
-const launch: LaunchParseResult = parseLaunchArgs(process.argv.slice(1))
+let launch: LaunchParseResult = parseLaunchArgs(process.argv.slice(1))
+
+/*
+ * Wtyczka uruchamia nowy proces przy każdym kliknięciu w menu. Bez tej blokady
+ * każdy otwierał własne okno i ta sama osoba siedziała w lobby podwójnie.
+ * Blokada jest per katalog profilu, więc `--user-data-dir` dalej daje osobne okna.
+ */
+if (!app.requestSingleInstanceLock()) app.exit()
+
+app.on('second-instance', (_event, argv) => {
+  const window = BrowserWindow.getAllWindows()[0]
+  const next = parseLaunchArgs(argv.slice(1))
+  if (replacesLaunch(launch, next)) {
+    launch = next
+    window?.reload()
+  }
+  if (window?.isMinimized()) window.restore()
+  window?.focus()
+})
 
 /**
  * Budżet miniaturki jest kwadratowy celowo. Electron skaluje z zachowaniem

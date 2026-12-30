@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { DEFAULT_SIGNALING_URL, parseLaunchArgs } from '../src/shared/cli'
+import { DEFAULT_SIGNALING_URL, parseLaunchArgs, replacesLaunch } from '../src/shared/cli'
 import { deriveRoomId } from '../src/shared/room'
 
 test('bez argumentów startuje tryb samodzielny', () => {
@@ -264,4 +264,20 @@ test('tryb samodzielny też niesie pole wersji wtyczki', () => {
   const result = parseLaunchArgs([])
   if (!result.ok) throw new Error('spodziewano się powodzenia')
   expect(result.options.pluginVersion).toBeNull()
+})
+
+test('kolejne kliknięcie w menu przeładowuje otwarte okno tylko wtedy, gdy musi', () => {
+  const click = (channel: string, ...rest: string[]) =>
+    parseLaunchArgs(['--ts3-server=a.pl', `--channel=${channel}`, ...rest])
+  // To samo lobby: przeładowanie urwałoby komuś trwającą transmisję.
+  expect(replacesLaunch(click('1'), click('1', '--nick=Nowy'))).toBe(false)
+  expect(replacesLaunch(click('1'), click('2'))).toBe(true)
+  // Ktoś posłuchał rady i zrestartował TeamSpeaka: ostrzeżenie ma zniknąć.
+  expect(replacesLaunch(click('1'), click('1', '--plugin-version=0.2.0'))).toBe(true)
+  // Okno otwarte bez wtyczki albo z błędem nie ma czego tracić.
+  expect(replacesLaunch(parseLaunchArgs([]), click('1'))).toBe(true)
+  expect(replacesLaunch(parseLaunchArgs(['--channel=1']), click('1'))).toBe(true)
+  // Uruchomienie bez pokoju nie wyrywa z lobby, w którym ktoś siedzi.
+  expect(replacesLaunch(click('1'), parseLaunchArgs([]))).toBe(false)
+  expect(replacesLaunch(click('1'), parseLaunchArgs(['--channel=2']))).toBe(false)
 })

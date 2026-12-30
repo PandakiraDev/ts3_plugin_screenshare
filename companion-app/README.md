@@ -62,8 +62,9 @@ npx electron . --user-data-dir=.tmp/profil-3 --ts3-server=ts.test.pl:9987 --chan
 Oba trafiają do tego samego pokoju, bo mają ten sam `--ts3-server` i `--channel`
 (`ts.test.pl:9987`, kanał `42`) — to z nich liczony jest `roomId`. Osobne skrypty
 istnieją tylko po to, żeby każda instancja dostała **własny katalog profilu**
-(`.tmp/profil-1` i `.tmp/profil-2`). Bez tego dwa Electrony biją się o ten sam
-katalog danych i sypią błędami `Unable to move the cache`.
+(`.tmp/profil-1` i `.tmp/profil-2`). Bez tego drugie uruchomienie nie otworzy okna,
+tylko odda swój kanał pierwszemu: jeden profil to jedno okno, bo wtyczka uruchamia
+aplikację przy każdym kliknięciu w menu.
 
 Co powinieneś zobaczyć: oba okna piszą „Nikt nie nadaje obrazu" i mają
 aktywny przycisk **Udostępnij ekran**. Kliknij go w jednym, wybierz ekran,

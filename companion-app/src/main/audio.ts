@@ -70,6 +70,11 @@ export function registerAppAudio(): void {
     }
     const channel = new MessageChannelMain()
     port = channel.port1
+    // Przeładowane okno nie zdąży poprosić o stop, a wątek natywny chodziłby dalej.
+    port.on('close', () => {
+      if (port === channel.port1) stop()
+    })
+    port.start()
 
     // Port wędruje do renderera ZANIM ruszy przechwytywanie. Pakiety wysłane
     // przed podpięciem odbiorcy i tak czekają w kolejce portu.

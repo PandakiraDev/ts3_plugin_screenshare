@@ -175,3 +175,17 @@ export function parseLaunchArgs(argv: string[]): LaunchParseResult {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
 }
+
+/**
+ * Czy kolejne uruchomienie przy otwartym oknie (klik w menu TS3) ma je
+ * przeładować. To samo lobby: nie, bo urwałoby to trwającą transmisję. Wyjątkiem
+ * jest nowa wersja wtyczki, czyli restart TeamSpeaka, o który prosi ostrzeżenie.
+ */
+export function replacesLaunch(current: LaunchParseResult, next: LaunchParseResult): boolean {
+  if (!next.ok || next.options.roomId === null) return false
+  return (
+    !current.ok ||
+    current.options.roomId !== next.options.roomId ||
+    current.options.pluginVersion !== next.options.pluginVersion
+  )
+}
