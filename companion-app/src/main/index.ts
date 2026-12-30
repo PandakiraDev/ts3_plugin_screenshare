@@ -1,4 +1,4 @@
-import { app, BrowserWindow, desktopCapturer, ipcMain, screen, session, shell } from 'electron'
+import { app, BrowserWindow, desktopCapturer, ipcMain, screen, session } from 'electron'
 import { join } from 'path'
 import type { CaptureSource, SourceType } from '@shared/types'
 import {
@@ -55,18 +55,16 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      // Okno dekoduje obraz przysłany przez innych, więc ma chodzić w piaskownicy.
+      sandbox: true
     }
   })
 
   // Pokazujemy okno dopiero gdy renderer ma co narysować — bez białego mignięcia.
   window.once('ready-to-show', () => window.show())
 
-  // Linki zewnętrzne otwieramy w przeglądarce, nie w oknie aplikacji.
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
-    return { action: 'deny' }
-  })
+  // Aplikacja nie ma ani jednego linku, więc żadne okno nie ma prawa się otworzyć.
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   if (process.env['ELECTRON_RENDERER_URL']) {
     void window.loadURL(process.env['ELECTRON_RENDERER_URL'])
@@ -276,6 +274,8 @@ app.whenReady().then(() => {
     (_request, callback) => {
       void desktopCapturer
         .getSources({ types: ['screen', 'window'] })
+        // Bez odpowiedzi okno czekałoby na źródło w nieskończoność.
+        .catch(() => [])
         .then((sources) => {
           const source = sources.find((s) => s.id === captureTarget.sourceId)
           if (!source) {
