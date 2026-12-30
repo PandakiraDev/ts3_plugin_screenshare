@@ -427,18 +427,11 @@ export class LobbySession {
    *
    * Sufit płynności i zużycia CPU stawia koder: Chromium negocjuje VP8
    * kodowany PROGRAMOWO (`libvpx`), mimo że GPU jest sprawne
-   * (`video_encode = enabled`, RTX 4070).
+   * (`video_encode = enabled`, RTX 4070), bo NVENC nie koduje VP8.
    *
-   * Dlaczego nie da się tego przenieść na GPU: NVENC nie koduje VP8, a jedyny
-   * powszechnie akcelerowany kodek — H.264 — jest w tym buildzie Electrona
-   * niedostępny do NADAWANIA. Sprawdzone wprost:
-   *
-   *   RTCRtpSender.getCapabilities('video')   -> setCodecPreferences rzuca
-   *     InvalidModificationError: invalid codec with name "H264"
-   *   RTCRtpReceiver.getCapabilities('video') -> OK (dekodowanie dziala)
-   *
-   * Czyli Electron potrafi H.264 odtwarzac, ale nie kodowac. Realne dzwignie
-   * na CPU to nizsza rozdzielczosc i FPS, a nie zmiana kodeka.
+   * Od Electrona 45 `setCodecPreferences` przyjmuje H.264 i H.265, a oba
+   * koduje karta (w 33 rzucało `invalid codec with name "H264"`). Aplikacja
+   * jeszcze z tego nie korzysta — pomiary w TODO § 1.
    */
   private async applyEncoding(sender: RTCRtpSender, kind: StreamKind): Promise<void> {
     const quality = this.quality.get(kind) ?? DEFAULT_STREAM_QUALITY[kind]

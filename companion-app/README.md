@@ -160,9 +160,9 @@ klatkowanie, choć nim nie jest.
 | `maintain-resolution` + hint `detail` (wybrane) | 1080p, 40–55 fps, bitrate do limitu |
 
 Sufit płynności stawia koder: Chromium negocjuje **VP8 kodowany programowo**
-(`libvpx`), co przy 1080p zjada CPU. Wymuszanie H.264 przez `setCodecPreferences`
-zostało sprawdzone i **nie działa** — ten build Electrona nie ma enkodera H.264,
-negocjacja i tak wraca do VP8 (potwierdzone w statystykach: `kodek: video/VP8`).
+(`libvpx`), co przy 1080p zjada CPU. Od Electrona 45 `setCodecPreferences` przyjmuje
+H.264 i H.265, które koduje karta graficzna, ale aplikacja jeszcze z tego nie
+korzysta — pomiary w [`TODO.md`](../TODO.md) § 1.
 
 Praktycznie: jeśli zależy Ci na płynności bardziej niż na ostrości, zejdź na
 720p — wtedy koder programowy spokojnie wyrabia 60 fps.
