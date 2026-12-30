@@ -447,6 +447,22 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
     })
   }, [cameraEnabled, sharingCamera, stopStream])
 
+  // Źródło potrafi zniknąć w trakcie nadawania (zamknięta gra, odłączona
+  // kamera). Bez zakończenia transmisji widzowie zostają z zamrożoną klatką,
+  // a nadający nie wie, że nic już nie idzie. Powód przepisujemy, bo hook
+  // zapomina go razem ze źródłem.
+  useEffect(() => {
+    if (!sharingScreen || !capture.error) return
+    setStartError(capture.error)
+    void endScreenShare()
+  }, [sharingScreen, capture.error])
+
+  useEffect(() => {
+    if (!camera.error) return
+    setCameraError(camera.error)
+    setCameraEnabled(false)
+  }, [camera.error])
+
   // Powiększony kafelek może zniknąć (nadający skończył albo my go ukryliśmy) —
   // wtedy wracamy do siatki. Sprawdzamy `shownTiles`, nie `tiles`: ukryty kafelek
   // dalej jest w `tiles`, a bez tego powiększenie zostałoby włączone na kafelku,
@@ -524,10 +540,6 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
       />
     )
   }
-
-  // Kamera potrafi nie wstać (zajęta przez Discorda, brak zgody) albo zostać
-  // odrzucona przez serwer. Bez tego paska jedynym śladem byłaby konsola.
-  const cameraErrorText = cameraError ?? camera.error
 
   /*
    * Powód pustej siatki liczymy po `lobby.state.streams` (to, co ogłosił
@@ -609,7 +621,10 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
             <button
               type="button"
               className="btn btn--primary"
-              onClick={() => setPickerOpen(true)}
+              onClick={() => {
+                setStartError(null)
+                setPickerOpen(true)
+              }}
               disabled={lobby.state.connection !== 'ready'}
             >
               Udostępnij ekran
@@ -621,11 +636,21 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
       <UpdateNotice update={update} />
       <ConnectionNotice problem={connectionProblem} />
 
-      {cameraErrorText && (
+      {/* Kamera potrafi nie wstać (zajęta przez Discorda, brak zgody), a źródło
+          urwać się w trakcie. Bez tych pasków jedynym śladem byłaby konsola. */}
+      {startError && (
+        <div className="sharebar">
+          <div className="notice notice--error sharebar__error">
+            <strong>Udostępnianie ekranu</strong>
+            <span>{startError}</span>
+          </div>
+        </div>
+      )}
+      {cameraError && (
         <div className="sharebar">
           <div className="notice notice--error sharebar__error">
             <strong>Kamera</strong>
-            <span>{cameraErrorText}</span>
+            <span>{cameraError}</span>
           </div>
         </div>
       )}

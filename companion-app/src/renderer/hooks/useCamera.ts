@@ -96,6 +96,11 @@ export function useCamera(enabled: boolean, settings: CameraSettings): CameraSta
         }
         activeStream.current = mediaStream
         setStream(mediaStream)
+        mediaStream.getVideoTracks()[0]?.addEventListener('ended', () => {
+          if (cancelled) return
+          setError('Obraz z kamery się urwał. Sprawdź, czy jest podłączona.')
+          setStream(null)
+        })
 
         // Przed pierwszą zgodą enumerateDevices zwraca puste etykiety —
         // dopiero po udanym starcie kamery przeglądarka je odsłania.
