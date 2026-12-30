@@ -1,6 +1,10 @@
 import { cardCodecFirst, withStartBitrate } from '../../shared/codec'
 import type { StreamKind, StreamRef } from '../../shared/types'
-import { CAMERA_BITRATE_KBPS, DEFAULT_CAMERA_SETTINGS } from '../../shared/types'
+import {
+  CAMERA_BITRATE_KBPS,
+  DEFAULT_CAMERA_SETTINGS,
+  RESOLUTION_DIMENSIONS
+} from '../../shared/types'
 import { freezeDelta, type FreezeReport } from '../../shared/viewerQuality'
 import { cardEncodesH264 } from './cardEncoder'
 import {
@@ -73,6 +77,8 @@ export function viewerPeerIds(
 interface Quality {
   bitrateKbps: number
   maxFramerate: number
+  /** Kamera go nie ma: jej rozmiar ustala samo urządzenie. */
+  maxSize?: { width: number; height: number }
 }
 
 /**
@@ -82,7 +88,7 @@ interface Quality {
  * suwaka bitrate.
  */
 const DEFAULT_STREAM_QUALITY: Record<StreamKind, Quality> = {
-  screen: { bitrateKbps: 8000, maxFramerate: 60 },
+  screen: { bitrateKbps: 8000, maxFramerate: 60, maxSize: RESOLUTION_DIMENSIONS['1080p'] },
   camera: { bitrateKbps: CAMERA_BITRATE_KBPS, maxFramerate: DEFAULT_CAMERA_SETTINGS.fps }
 }
 
@@ -442,6 +448,10 @@ export class LobbySession {
     for (const encoding of parameters.encodings) {
       encoding.maxBitrate = quality.bitrateKbps * 1000
       encoding.maxFramerate = quality.maxFramerate
+      if (quality.maxSize) {
+        const { width: maxWidth, height: maxHeight } = quality.maxSize
+        encoding.scaleResolutionDownTo = { maxWidth, maxHeight }
+      }
     }
     parameters.degradationPreference = kind === 'screen' ? 'maintain-resolution' : 'maintain-framerate'
     try {
@@ -456,13 +466,18 @@ export class LobbySession {
   }
 
   /**
-   * Zmiana bitrate i limitu FPS w locie — bez zrywania połączeń i bez
-   * renegocjacji. Dotyczy JEDNEGO rodzaju strumienia: podniesienie jakości
+   * Zmiana bitrate, limitu FPS i rozdzielczości w locie — bez zrywania połączeń
+   * i bez renegocjacji. Dotyczy JEDNEGO rodzaju strumienia: podniesienie jakości
    * ekranu nie może ruszyć połączenia z kamerą, bo kamera ma własną
    * rozdzielczość i własny limit klatek.
    */
-  async setQuality(kind: StreamKind, bitrateKbps: number, maxFramerate: number): Promise<void> {
-    this.quality.set(kind, { bitrateKbps, maxFramerate })
+  async setQuality(
+    kind: StreamKind,
+    bitrateKbps: number,
+    maxFramerate: number,
+    maxSize?: Quality['maxSize']
+  ): Promise<void> {
+    this.quality.set(kind, { bitrateKbps, maxFramerate, maxSize })
     for (const peerId of this.peers.keys()) {
       const connection = this.outgoing.get(connectionKey(peerId, kind))
       const sender = connection?.getSenders().find((s) => s.track?.kind === 'video')

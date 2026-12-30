@@ -6,7 +6,12 @@ import {
   type PointerEvent as ReactPointerEvent
 } from 'react'
 import type { CameraSettings, CaptureSource, QualitySettings, StreamKind } from '@shared/types'
-import { CAMERA_BITRATE_KBPS, DEFAULT_CAMERA_SETTINGS, DEFAULT_QUALITY } from '@shared/types'
+import {
+  CAMERA_BITRATE_KBPS,
+  DEFAULT_CAMERA_SETTINGS,
+  DEFAULT_QUALITY,
+  RESOLUTION_DIMENSIONS
+} from '@shared/types'
 import type { UpdateState } from '@shared/update'
 import type { LaunchOptions } from '../../shared/cli'
 import { useCamera } from '../hooks/useCamera'
@@ -386,8 +391,8 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
         }
       : null
 
-  // Zmiana rozdzielczości albo FPS w trakcie nadawania: podmieniamy ścieżkę
-  // zamiast zrywać połączenia (chwilowy null w trakcie restartu ignorujemy).
+  // Zmiana źródła albo FPS w trakcie nadawania: podmieniamy ścieżkę zamiast
+  // zrywać połączenia (chwilowy null w trakcie restartu ignorujemy).
   useEffect(() => {
     if (sharingScreen && capture.stream) replaceStream(capture.stream, 'screen')
   }, [sharingScreen, capture.stream, replaceStream])
@@ -396,15 +401,16 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
     if (sharingCamera && camera.stream) replaceStream(camera.stream, 'camera')
   }, [sharingCamera, camera.stream, replaceStream])
 
-  // Bitrate i limit FPS idą przez setParameters — bez dotykania strumienia.
+  // Bitrate, limit FPS i rozdzielczość idą przez setParameters — bez dotykania strumienia.
   // Osobno dla każdego rodzaju: kamera ma własny sufit i własny limit klatek,
   // więc ustawienia ekranu nie mają prawa na nią spłynąć.
   // `myPeerId` w zależnościach, bo zmienia się przy każdym wejściu do pokoju,
   // a wtedy sesja jest nowa i zna tylko wartości domyślne.
   const myPeerId = lobby.state.me?.peerId ?? null
   useEffect(() => {
-    applyQuality('screen', quality.bitrateKbps, quality.fps)
-  }, [quality.bitrateKbps, quality.fps, applyQuality, myPeerId])
+    const maxSize = RESOLUTION_DIMENSIONS[quality.resolution]
+    applyQuality('screen', quality.bitrateKbps, quality.fps, maxSize)
+  }, [quality.bitrateKbps, quality.fps, quality.resolution, applyQuality, myPeerId])
 
   useEffect(() => {
     applyQuality('camera', CAMERA_BITRATE_KBPS, cameraSettings.fps)

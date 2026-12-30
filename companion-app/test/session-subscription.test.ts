@@ -219,6 +219,10 @@ class FakeConnection {
     return this.transceivers
   }
 
+  getSenders(): RTCRtpSender[] {
+    return this.transceivers.map((transceiver) => transceiver.sender)
+  }
+
   addEventListener(type: string, listener: (event: unknown) => void): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener])
   }
@@ -258,13 +262,18 @@ class FakeConnection {
 /** Jak w Electronie 45: kodeki obrazu na ścieżce dźwięku to wyjątek. */
 class FakeTransceiver {
   codecs: unknown[] | null = null
+  /** Ostatnie ustawienia wysyłania, które dostał nadajnik. */
+  parameters: RTCRtpSendParameters | null = null
   readonly sender: RTCRtpSender
 
   constructor(track: MediaStreamTrack) {
     this.sender = {
       track,
       getParameters: () => ({ encodings: [{}] }),
-      setParameters: () => Promise.resolve()
+      setParameters: (parameters: RTCRtpSendParameters) => {
+        this.parameters = parameters
+        return Promise.resolve()
+      }
     } as unknown as RTCRtpSender
   }
 
@@ -791,6 +800,23 @@ test('rezygnacja i szybki powrót w trakcie sprawdzania dają jedną ofertę', (
     // Dwa połączenia, ale tylko drugie żyje i tylko ono może wysłać ofertę.
     expect(FakeConnection.all.map((connection) => connection.closed)).toEqual([true, false])
     expect(sentKinds(sent)).toEqual(['offer'])
+  }))
+
+test('wybrana rozdzielczość ekranu idzie do nadajnika, także w trakcie; kamery nie dotyczy', () =>
+  withFakeConnections(async () => {
+    const sizeLimits = (): unknown[] =>
+      FakeConnection.all.map(
+        (connection) => connection.transceivers[0]?.parameters?.encodings[0]?.scaleResolutionDownTo
+      )
+    const { session } = harness({}, JOINED_BOTH)
+    await session.startStream(localVideoStream(), 'screen')
+    await session.startStream(localVideoStream(), 'camera')
+    await flush()
+    expect(sizeLimits()).toStrictEqual([{ maxWidth: 1920, maxHeight: 1080 }, undefined])
+
+    await session.setQuality('screen', 8000, 60, { width: 1280, height: 720 })
+    await session.setQuality('camera', 2500, 30)
+    expect(sizeLimits()).toStrictEqual([{ maxWidth: 1280, maxHeight: 720 }, undefined])
   }))
 
 test('odpowiedź widza każe H.264 zacząć od 2 Mb/s', () =>

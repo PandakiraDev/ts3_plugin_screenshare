@@ -152,7 +152,12 @@ export interface Lobby {
   stopStream: (kind: StreamKind) => Promise<void>
   replaceStream: (stream: MediaStream, kind: StreamKind) => void
   /** Bitrate i limit FPS danego rodzaju — działa też w trakcie nadawania, bez renegocjacji. */
-  applyQuality: (kind: StreamKind, bitrateKbps: number, fps: number) => void
+  applyQuality: (
+    kind: StreamKind,
+    bitrateKbps: number,
+    fps: number,
+    maxSize?: { width: number; height: number }
+  ) => void
   /** Czy któryś z naszych nadajników jest duszony przez pasmo — odczyt na żądanie. */
   uplinkLimited: () => Promise<boolean>
   /** Wysyła nadającym raport o tym, jak nam dochodzi ich obraz. */
@@ -314,9 +319,9 @@ export function useLobby(options: LaunchOptions, apiKeyVersion = 0): Lobby {
     void sessionRef.current?.replaceStream(stream, kind)
   }, [])
 
-  const applyQuality = useCallback(
-    (kind: StreamKind, bitrateKbps: number, fps: number): void => {
-      void sessionRef.current?.setQuality(kind, bitrateKbps, fps)
+  const applyQuality = useCallback<Lobby['applyQuality']>(
+    (kind, bitrateKbps, fps, maxSize) => {
+      void sessionRef.current?.setQuality(kind, bitrateKbps, fps, maxSize)
     },
     []
   )

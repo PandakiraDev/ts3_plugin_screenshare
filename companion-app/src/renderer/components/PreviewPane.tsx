@@ -77,7 +77,7 @@ export function PreviewPane({
         <div className="preview__meta">
           {settings && (
             <span className="badge">
-              {settings.width}×{settings.height}
+              Źródło {settings.width}×{settings.height}
               {settings.frameRate > 0 && ` · ${settings.frameRate} FPS`}
             </span>
           )}

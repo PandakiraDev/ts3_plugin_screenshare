@@ -66,15 +66,16 @@ export const DEFAULT_QUALITY: QualitySettings = {
   shareAudio: false
 }
 
-/** Wymiary w pikselach dla presetu; null dla 'source' (limit ma `useCapture`). */
-export const RESOLUTION_DIMENSIONS: Record<
-  ResolutionPreset,
-  { width: number; height: number } | null
-> = {
+/**
+ * Największy obraz, jaki preset wysyła, w pikselach. Dla 'source' granicą jest
+ * koder: szerszego niż 3840 karta nie przyjmie, a procesor daje wtedy ok. 4 kl/s.
+ * Kwadrat, żeby pionowy monitor 4K dalej szedł w pełnym rozmiarze.
+ */
+export const RESOLUTION_DIMENSIONS: Record<ResolutionPreset, { width: number; height: number }> = {
   '720p': { width: 1280, height: 720 },
   '1080p': { width: 1920, height: 1080 },
   '1440p': { width: 2560, height: 1440 },
-  source: null
+  source: { width: 3840, height: 3840 }
 }
 
 /** Presety rozdzielczości kamery. Bez 'source' i '1440p' — kamery internetowe ich nie mają. */
