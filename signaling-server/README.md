@@ -123,8 +123,13 @@ gotowy klucz.
   dotarł ani jeden: odpowiada na nie pośrednik. Nie mówią więc, czy klient żyje.
 
 Dlatego aplikacja co 20 s wysyła puls: zwykły `signal` do samej siebie, który serwer
-odsyła. Trzyma on usługę na nogach (z pulsem połączenie dalej żyło po 16,5 min), mówi aplikacji, że serwer ją słyszy, a serwerowi,
-że klient jest: kto wysyłał puls i zamilkł na pięć rund (150 s), zostaje rozłączony.
+odsyła. Trzyma on usługę na nogach (z pulsem połączenie dalej żyło po 16,5 min), mówi
+aplikacji, że serwer ją słyszy, a serwerowi, że klient jest: kto wysyłał puls i zamilkł
+na pięć rund (150 s), zostaje rozłączony.
+
+Darmowy plan daje [750 godzin pracy miesięcznie](https://render.com/docs/free) na całe
+konto. Ta usługa czuwająca bez przerwy zużyje najwyżej 744, ale druga obok już się nie
+zmieści, a po wyczerpaniu godzin Render zatrzymuje wszystkie do końca miesiąca.
 
 ## Testy
 
