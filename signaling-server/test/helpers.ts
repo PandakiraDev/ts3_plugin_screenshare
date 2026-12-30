@@ -52,6 +52,13 @@ export class TestClient {
     this.socket.send(data)
   }
 
+  /** Bajty prosto w TCP, z pominięciem kodowania ramek — do wysyłania ramek zepsutych. */
+  sendBytes(bytes: number[]): void {
+    ;(this.socket as unknown as { _socket: { write: (data: Buffer) => void } })._socket.write(
+      Buffer.from(bytes)
+    )
+  }
+
   /** Kolejna wiadomość od serwera; rzuca, gdy nic nie przyjdzie w limicie. */
   next(timeoutMs = 1000): Promise<ServerMessage> {
     const queued = this.queue.shift()
