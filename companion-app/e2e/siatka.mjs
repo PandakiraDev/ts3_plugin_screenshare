@@ -210,7 +210,7 @@ async function shareScreen(cdp) {
 }
 
 // Ta sama droga do kamery co w kamera.mjs: guzik w pasku akcji, atrapa
-// urządzenia z `--use-fake-device-for-media-stream` (Electron 33 wpuszcza do
+// urządzenia z `--use-fake-device-for-media-stream` (Electron 45 wpuszcza do
 // niej bez okna zgody).
 function cameraButton(regex) {
   return `(() => {

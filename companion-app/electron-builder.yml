@@ -10,8 +10,8 @@ files:
   - package.json
   # node-addon-api to same naglowki C++, potrzebne wylacznie przy kompilacji
   # modulu natywnego. npm i tak wciaga go do kopii zaleznosci — w paczce jest
-  # bezuzyteczny.
-  - '!node_modules/ts3-screenshare-audio/node_modules/**'
+  # bezuzyteczny. Wzorzec z `**`, bo electron-builder 26 splaszcza drzewo modulow.
+  - '!**/node_modules/node-addon-api/**'
 
 # Bibliotek natywnych nie da sie zaladowac z wnetrza archiwum asar — Windows
 # musi zobaczyc prawdziwy plik na dysku. Electron sam przekierowuje sciezke
@@ -25,9 +25,9 @@ win:
   target:
     - nsis
     - dir
-  # Wyłącza etap podpisywania i edycji zasobów .exe. electron-builder ściąga
-  # do niego paczkę winCodeSign z symlinkami macOS, których Windows nie
-  # rozpakuje bez trybu dewelopera — a podpisu i tak nie mamy.
+  # Wyłącza etap podpisywania i edycji zasobów .exe. Podpisu nie mamy, a stary
+  # powód (winCodeSign z symlinkami macOS) zniknął w electron-builderze 26:
+  # `signExecutable: false` w tym miejscu dałoby .exe naszą nazwę i wersję.
   signAndEditExecutable: false
 
 # Bez podpisu kodu: nie mamy certyfikatu, a electron-builder domyślnie

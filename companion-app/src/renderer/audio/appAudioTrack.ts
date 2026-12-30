@@ -36,7 +36,7 @@ export function waitForAudioPort(timeoutMs = 5000): Promise<MessagePort> {
  * - pakiety mają 480 ramek, a `AudioWorklet` liczy po 128 — cała ta arytmetyka
  *   znika.
  *
- * Sprawdzone w Electronie 33.4.11; gdyby API zniknęło, ścieżka zapasowa jest
+ * Sprawdzone w Electronie 45.8.3; gdyby API zniknęło, ścieżka zapasowa jest
  * opisana w `renderer/env.d.ts`.
  */
 export interface AppAudioTrack {

@@ -10,6 +10,7 @@
     "dev": "electron-vite dev",
     "build": "tsc --noEmit && electron-vite build",
     "start": "electron-vite preview",
+    "postinstall": "install-electron",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -38,8 +39,8 @@
     "@types/react-dom": "^18.3.1",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.1",
     "electron-vite": "^2.3.0",
     "typescript": "^5.7.2",
     "vite": "^5.4.11",
@@ -47,13 +48,14 @@
     "ws": "^8.21.2"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9",
+    "electron-updater": "^6.8.11",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "ts3-screenshare-audio": "file:../audio-native"
   },
   "allowScripts": {
-    "electron@33.4.11": true,
+    "electron@45.8.3": true,
+    "electron-winstaller": false,
     "esbuild@0.21.5": true,
     "ts3-screenshare-audio@0.1.0": true
   }
