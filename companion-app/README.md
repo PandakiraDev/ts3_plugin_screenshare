@@ -67,8 +67,7 @@ katalog danych i sypią błędami `Unable to move the cache`.
 
 Co powinieneś zobaczyć: oba okna piszą „Nikt nie nadaje obrazu" i mają
 aktywny przycisk **Udostępnij ekran**. Kliknij go w jednym, wybierz ekran,
-potwierdź — drugie okno od razu pokaże obraz, a jego przycisk zgaśnie
-z podpowiedzią, że ktoś już udostępnia.
+potwierdź — drugie okno od razu pokaże obraz.
 
 Chcesz inny kanał albo prawdziwy serwer sygnalizacyjny? Odpal bezpośrednio:
 ```bash
@@ -108,12 +107,15 @@ Inne skrypty: `npm run build` (typecheck + bundle do `out/`), `npm run typecheck
 
 ## Jak to działa
 - `src/main/index.ts` — okno + IPC `sources:get`, jedyne miejsce z `desktopCapturer`.
-  Miniaturki idą do renderera jako PNG data URL (NativeImage nie przechodzi przez IPC).
-- `src/preload/index.ts` — `contextBridge` wystawia `window.companion.getSources()`.
-  `contextIsolation: true`, `nodeIntegration: false`.
-- `src/renderer/hooks/useCapture.ts` — `getUserMedia` z `chromeMediaSource: 'desktop'`
-  i wybranym `chromeMediaSourceId`. Zmiana źródła lub jakości restartuje stream,
-  stare tracki są zawsze zatrzymywane.
+  Miniaturki idą do renderera jako JPEG data URL (NativeImage nie przechodzi przez IPC).
+- `src/preload/index.ts` — `contextBridge` wystawia `window.companion`.
+  `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`.
+- `src/renderer/hooks/useCapture.ts` — `getDisplayMedia`; wybrane źródło podaje proces
+  główny. Zmiana źródła lub jakości restartuje stream, stare tracki są zawsze
+  zatrzymywane, a zniknięcie źródła kończy udostępnianie z komunikatem.
+- `src/renderer/signaling/keepConnected.ts` — wchodzi do pokoju i w nim zostaje: po
+  nieudanej próbie i po zerwaniu próbuje od nowa. Dlaczego to konieczne, mówi pomiar
+  Rendera w [`signaling-server/README.md`](../signaling-server/README.md).
 - `src/shared/` — typy i nazwy kanałów IPC wspólne dla wszystkich trzech warstw.
 
 ## Które okna trafiają do gridu
@@ -174,7 +176,7 @@ przypisana. Kierunek negocjacji: **inicjuje nadający**. O pozostałych dowiaduj
 się z listy `peers` w odpowiedzi na `join` oraz ze zdarzeń `peer-joined`, więc
 kolejność dołączania nie ma znaczenia.
 
-Dołączający dostaje `streamerId` już w odpowiedzi na `join` — inaczej musiałby
+Dołączający dostaje `streams` już w odpowiedzi na `join` — inaczej musiałby
 czekać na `stream-started`, które dawno przeszło, i wszedłby do pustego lobby
 mimo trwającej transmisji.
 
@@ -191,8 +193,8 @@ Na razie tylko STUN; TURN dojdzie osobno i to on będzie kosztować pasmo.
 npm test
 ```
 
-27 testów jednostkowych: wyliczanie `roomId`, parsowanie argumentów CLI oraz
-klient sygnalizacji. Ten ostatni gada z **prawdziwym serwerem** z sąsiedniego
+Testy jednostkowe logiki z `src/shared`, dziennika i ustawień oraz klienta
+sygnalizacji. Ten ostatni gada z **prawdziwym serwerem** z sąsiedniego
 pakietu — celowo. Protokół jest opisany po obu stronach osobno (nie ma wspólnego
 workspace'a, a companion-app nie może importować kodu serwera w produkcji), więc
 to jedyna rzecz, która wyłapie ich rozjechanie się.
@@ -205,6 +207,4 @@ bo `useCapture` na moment ustawia strumień na `null` przy restarcie capture,
 a kod sprzątający brał to za koniec źródła.
 
 ## Czego tu jeszcze nie ma
-Integracja z pluginem (krok 4–5), TURN, pakowanie instalatora.
-`electron-builder.yml` to placeholder. Bitrate w ustawieniach nadal nieaktywny —
-dojdzie razem z `RTCRtpSender.setParameters`.
+TURN: bez niego połączenie nie wstanie u osób za symetrycznym NAT-em.
