@@ -63,6 +63,10 @@ export interface StreamStats {
    */
   bytes: number | null
   qualityLimitationReason: string | null
+  /** Sama nazwa, np. `H264`. */
+  codec: string | null
+  /** Nazwa kodera albo dekodera z Chromium. Brak także wtedy, gdy przeglądarka ją ukrywa. */
+  engine: string | null
 }
 
 export interface DiagnosticsSample {
@@ -349,7 +353,9 @@ export function emptyStreamStats(
     framesEncoded: null,
     framesSent: null,
     bytes: null,
-    qualityLimitationReason: null
+    qualityLimitationReason: null,
+    codec: null,
+    engine: null
   }
 }
 

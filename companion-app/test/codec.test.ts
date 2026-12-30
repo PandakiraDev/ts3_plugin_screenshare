@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cardCodecFirst, withStartBitrate } from '@shared/codec'
+import { cardCodecFirst, formatCodec, withStartBitrate } from '@shared/codec'
 
 /** Wpisy z `RTCRtpSender.getCapabilities('video')` Electrona 45 na RTX 4070, w tej samej kolejności. */
 const VP8 = { clockRate: 90000, mimeType: 'video/VP8' }
@@ -62,4 +62,19 @@ test('start 2 Mb/s dostaje H.264, a reszta odpowiedzi i końce linii zostają', 
 test('odpowiedź bez H.264 zostaje nietknięta', () => {
   const sdp = 'a=rtpmap:96 VP8/90000\r\na=rtpmap:98 VP9/90000\r\na=fmtp:98 profile-id=0\r\n'
   expect(withStartBitrate(sdp)).toBe(sdp)
+})
+
+test.each([
+  // Nazwy odczytane z `getStats()` w Electronie 45, obie strony połączenia.
+  ['H264', 'MediaFoundationVideoEncodeAccelerator (NVIDIA H.264 Encoder MFT)', 'H264 · karta'],
+  ['H264', 'ExternalDecoder (D3D11VideoDecoder)', 'H264 · karta'],
+  ['VP8', 'libvpx', 'VP8 · procesor'],
+  ['H264', 'OpenH264', 'H264 · procesor'],
+  // Karta odpadła w trakcie: jej nazwa zostaje w nawiasie, ale liczy już procesor.
+  ['H264', 'FFmpeg (fallback from: ExternalDecoder (D3D11VideoDecoder))', 'H264 · procesor'],
+  // Kto sam nic nie przechwytuje, temu przeglądarka nazwy nie podaje.
+  ['H264', null, 'H264'],
+  [null, null, '—']
+])('kolumna „koder”: %s, %s → %s', (codec, engine, expected) => {
+  expect(formatCodec(codec, engine)).toBe(expected)
 })

@@ -18,3 +18,13 @@ export function cardCodecFirst<T extends { mimeType: string; sdpFmtpLine?: strin
 export function withStartBitrate(sdp: string): string {
   return sdp.replace(/^a=fmtp:.*profile-level-id=.*$/gm, '$&;x-google-start-bitrate=2000')
 }
+
+/**
+ * Kodek i to, czy pracuje karta, czy procesor. Nazwę wykonawcy przeglądarka
+ * podaje tylko temu, kto sam coś przechwytuje; innym zostaje sam kodek.
+ */
+export function formatCodec(codec: string | null, engine: string | null): string {
+  if (codec === null) return '—'
+  if (engine === null) return codec
+  return `${codec} · ${/^(MediaFoundation|ExternalDecoder)/.test(engine) ? 'karta' : 'procesor'}`
+}
