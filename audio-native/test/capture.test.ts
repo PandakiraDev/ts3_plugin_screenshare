@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { AudioCapture, FORMAT, pidForWindow } from '../index.js'
+import { AudioCapture, FORMAT, keepTimersPrecise, pidForWindow } from '../index.js'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -134,4 +134,11 @@ test('stop() zatrzymuje naplyw ramek', async () => {
   await sleep(300)
 
   expect(packets).toBe(afterStop)
+})
+
+// Zmierzone w aplikacji: po zminimalizowaniu okna zegar 5 ms trwal 15 ms,
+// a udostepnianie ekranu spadalo z 57 do 32 kl/s. Odmowa Windows jest cicha,
+// wiec bez tego testu zla maska albo rozmiar struktury przeszlyby niezauwazone.
+test('Windows 11 przyjmuje prosbe o dokladne zegary', () => {
+  expect(keepTimersPrecise()).toBe(true)
 })

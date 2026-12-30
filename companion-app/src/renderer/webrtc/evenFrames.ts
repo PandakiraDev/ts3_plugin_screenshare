@@ -39,9 +39,10 @@ export function evenFrames(track: MediaStreamTrack): MediaStreamTrack {
   }
   // Samo przechwytywanie powtarza klatkę nieruchomego okna, a ta ścieżka nie.
   // Bez tego widz, który wszedł po ostatniej zmianie, ma czarny kafelek.
+  // Zegar ukrytego okna Chromium budzi raz na sekundę, a okres 1000 ms przesypiał co drugi raz.
   const repeat = setInterval(() => {
     if (performance.now() - lastAt >= 900) redraw()
-  }, 1000)
+  }, 900)
 
   void new MediaStreamTrackProcessor({ track }).readable.pipeTo(
     new WritableStream<VideoFrame>({

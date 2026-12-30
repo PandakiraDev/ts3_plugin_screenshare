@@ -350,8 +350,29 @@ static Napi::Value PidForWindow(const Napi::CallbackInfo& info) {
     return Napi::Number::New(env, pid);
 }
 
+/**
+ * Zegary tego procesu maja byc dokladne takze wtedy, gdy jego okno jest
+ * zminimalizowane albo calkiem zasloniete.
+ *
+ * Windows 11 domyslnie przestaje wtedy tego pilnowac. Przechwytywanie ekranu
+ * odlicza klatki takim zegarem, wiec spadalo z 57 do 32 kl/s.
+ *
+ * Zwraca false, gdy Windows odmowil. Starsze wersje zegarow nie spowalniaja,
+ * wiec odmowa niczego tam nie psuje.
+ */
+static Napi::Value KeepTimersPrecise(const Napi::CallbackInfo& info) {
+    PROCESS_POWER_THROTTLING_STATE state = {};
+    state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    state.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+    // StateMask zostaje 0: "nie ignoruj prosb o dokladny zegar".
+    BOOL accepted = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling,
+                                          &state, sizeof(state));
+    return Napi::Boolean::New(info.Env(), accepted);
+}
+
 static Napi::Object InitAll(Napi::Env env, Napi::Object exports) {
     exports.Set("pidForWindow", Napi::Function::New(env, PidForWindow));
+    exports.Set("keepTimersPrecise", Napi::Function::New(env, KeepTimersPrecise));
     return AudioCapture::Init(env, exports);
 }
 

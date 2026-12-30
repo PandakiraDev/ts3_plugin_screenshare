@@ -17,7 +17,7 @@ import { settingsFromUnknown, type SettingsSnapshot } from '@shared/settings'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { release } from 'node:os'
 import { parseLaunchArgs, replacesLaunch, type LaunchParseResult } from '@shared/cli'
-import { registerAppAudio } from './audio'
+import { keepTimersPrecise, registerAppAudio } from './audio'
 import { cardEncodedLastTime, registerCardEncoder } from './cardEncoder'
 import { isLogEntry } from '@shared/lobbyLog'
 import { registerDiagnostics, setRecordToDisk } from './diagnosticsRecorder'
@@ -203,6 +203,7 @@ app.whenReady().then(() => {
     writeFileSync(apiKeyPath(), String(key).trim(), 'utf8')
   })
   registerAppAudio()
+  keepTimersPrecise()
   registerCardEncoder(app.getPath('userData'))
   /*
    * Podgląd diagnostyki rejestruje się bezwarunkowo — pasek zużycia i panel

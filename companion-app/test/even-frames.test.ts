@@ -69,11 +69,32 @@ test('parzysta klatka przechodzi bez zmian', () => {
   expect(source.closed).toBe(false)
 })
 
+/**
+ * Zegar ukrytego okna, tak jak liczy go Chromium: pobudka raz na sekundę i lekko spóźniona.
+ * Start wypada tu tuż po pobudce, bo wtedy okres równej sekundy przesypia co drugą.
+ */
+function hiddenWindowInterval(run: () => void, period: number): void {
+  let due = performance.now() + period
+  const sleep = (): void => {
+    const wakeUp = Math.ceil((due + 5) / 1_000) * 1_000 - 5
+    setTimeout(() => {
+      run()
+      due = performance.now() + period - ((performance.now() - due) % period)
+      sleep()
+    }, wakeUp + 10 - performance.now())
+  }
+  sleep()
+}
+
 /** Uruchamia `evenFrames` na atrapach. Oddaje wejście z przechwytywania i to, co zakodował nadajnik. */
-function start(): { capture: ReadableStreamDefaultController<FakeFrame>; encoded: FakeFrame[] } {
+function start(hidden = false): {
+  capture: ReadableStreamDefaultController<FakeFrame>
+  encoded: FakeFrame[]
+} {
   vi.useFakeTimers({
     toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance']
   })
+  if (hidden) vi.stubGlobal('setInterval', hiddenWindowInterval)
   const encoded: FakeFrame[] = []
   let capture!: ReadableStreamDefaultController<FakeFrame>
   let busyUntil = 0
@@ -106,7 +127,7 @@ test('nieruchome okno powtarza ostatnią klatkę, dopóki trwa przechwytywanie',
   capture.enqueue(frame(1921, 1081, 5_000))
   await vi.advanceTimersByTimeAsync(2_000)
   // Znacznik czasu musi rosnąć, bo klatkę ze starym nadajnik wyrzuca.
-  expect(encoded.map((f) => f.timestamp)).toEqual([5_000, 1_005_000, 2_005_000])
+  expect(encoded.map((f) => f.timestamp)).toEqual([5_000, 905_000, 1_805_000])
   expect(encoded.map((f) => f.displayWidth)).toEqual([1920, 1920, 1920])
 
   capture.close()
@@ -114,12 +135,19 @@ test('nieruchome okno powtarza ostatnią klatkę, dopóki trwa przechwytywanie',
   expect(encoded).toHaveLength(3)
 })
 
+test('ukryte okno też powtarza klatkę co sekundę', async () => {
+  const { capture, encoded } = start(true)
+  capture.enqueue(frame(1920, 1080))
+  await vi.advanceTimersByTimeAsync(6_100)
+  expect(encoded).toHaveLength(7)
+})
+
 test('zmiana tuż po powtórce nie czeka na następną powtórkę', async () => {
   const { capture, encoded } = start()
   capture.enqueue(frame(1920, 1080, 0))
-  await vi.advanceTimersByTimeAsync(1_001)
+  await vi.advanceTimersByTimeAsync(901)
   expect(encoded).toHaveLength(2)
-  capture.enqueue(frame(1280, 720, 1_001_000))
+  capture.enqueue(frame(1280, 720, 901_000))
   await vi.advanceTimersByTimeAsync(40)
   expect(encoded.at(-1)?.displayWidth).toBe(1280)
 })

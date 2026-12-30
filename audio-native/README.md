@@ -31,13 +31,21 @@ const { pidForWindow } = require('ts3-screenshare-audio')
 const pid = pidForWindow(12345)   // 0 = nie ma takiego okna
 ```
 
+Poza dzwiekiem jest tu jedno wywolanie Windows, ktorego Electron nie udostepnia:
+
+```js
+const { keepTimersPrecise } = require('ts3-screenshare-audio')
+
+keepTimersPrecise()   // false = Windows odmowil
+```
+
 ## Budowanie i sprawdzanie
 
 ```bash
 npm install && npm run build && npm test && npm run check:electron
 ```
 
-`npm test` (vitest, 8 testow) sprawdza logike w Node. **`npm run check:electron`
+`npm test` (vitest) sprawdza logike w Node. **`npm run check:electron`
 jest osobno i nie jest formalnoscia** — patrz nizej.
 
 ## Co ustalilismy pomiarem
@@ -100,6 +108,13 @@ a trzeci zostawil wylacznie w `default`. Polowa modulu dzialala, a brak
 `pidForWindow` wyszedl dopiero w uruchomionej aplikacji.
 
 Dlatego `main/audio.ts` bierze `default`, a nie nazwane eksporty.
+
+### Zminimalizowana aplikacja ma wolniejsze zegary
+
+Windows 11 przestaje pilnowac zegarow procesu, ktorego okno jest zminimalizowane:
+5 ms trwa wtedy 15 ms. Przechwytywanie ekranu odlicza nimi klatki, wiec spadalo
+z 57 do 32 kl/s. `keepTimersPrecise()` to wylacza. Wystarczy raz, w procesie
+glownym aplikacji: w pozostalych jej procesach nic juz nie dodaje.
 
 ### N-API nie wymaga przebudowy pod Electrona
 
