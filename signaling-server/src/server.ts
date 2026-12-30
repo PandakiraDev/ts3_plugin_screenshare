@@ -29,6 +29,12 @@ export interface SignalingServerOptions {
 const DEFAULT_HEARTBEAT_MS = 30_000
 
 /**
+ * Tyle rund bez pulsu od aplikacji znaczy, że jej już nie ma. Wysyła go co 20 s,
+ * ale zminimalizowanemu oknu Chromium zwalnia zegary do jednego tyknięcia na minutę.
+ */
+const MAX_ROUNDS_WITHOUT_PULSE = 5
+
+/**
  * Największe prawdziwe wiadomości to opisy SDP, kilkanaście kB. Domyślne
  * 100 MiB z `ws` pozwalałoby jednej osobie zapchać pamięć wspólnego serwera.
  */
@@ -119,9 +125,18 @@ export async function startSignalingServer(
    */
   const odpowiedzialy = new WeakSet<WebSocket>()
 
+  /**
+   * Rundy od ostatniego pulsu, który wysłała sama aplikacja. Pong nie wystarcza:
+   * pośrednik Rendera odpowiada na pingi za klienta, którego już nie ma. Starsze
+   * aplikacje pulsu nie wysyłają, więc nigdy tu nie trafiają.
+   */
+  const roundsSincePulse = new WeakMap<WebSocket, number>()
+
   const puls = setInterval(() => {
     for (const socket of wss.clients) {
-      if (!odpowiedzialy.has(socket)) {
+      const rounds = roundsSincePulse.get(socket)
+      if (rounds !== undefined) roundsSincePulse.set(socket, rounds + 1)
+      if (!odpowiedzialy.has(socket) || (rounds ?? 0) >= MAX_ROUNDS_WITHOUT_PULSE) {
         // Cisza przez pełną rundę. `terminate` wywołuje zdarzenie zamknięcia,
         // więc dalej działa zwykłe sprzątanie: zwolnienie transmisji
         // i rozgłoszenie `peer-left`.
@@ -317,6 +332,8 @@ export async function startSignalingServer(
         send(socket, { type: 'error', message: `Nieznany peer: ${message.to}` })
         return
       }
+      // Sygnał do samego siebie to puls aplikacji (`SignalingClient.ts`).
+      if (target === sender) roundsSincePulse.set(socket, 0)
       send(target.socket, {
         type: 'signal',
         from: sender.peerId,

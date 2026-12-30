@@ -41,7 +41,8 @@ interface Pending {
  *
  * Pytaniem jest zwykła wiadomość, nie ping protokołu: przeglądarka nie daje go
  * wysłać, a darmowy Render usypia usługę po 15 minutach bez wiadomości, także
- * wtedy, gdy ktoś siedzi w lobby.
+ * wtedy, gdy ktoś siedzi w lobby (zmierzone 2026-12-30: zerwanie po 15,2 min).
+ * Po tym samym pulsie serwer poznaje, że nas już nie ma.
  */
 const HEARTBEAT_MS = 20_000
 
