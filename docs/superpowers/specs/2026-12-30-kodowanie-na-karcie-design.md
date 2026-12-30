@@ -113,8 +113,16 @@ oddaje. Odtworzyłem to, zatrzymując sam wątek kodera:
   oglądał kliknięcia i przewijanie do 2 s później. Teraz to ok. 0,1 s, a gra jest tak samo
   płynna. Znika więc pierwszy ze znanych kosztów i zależność od wewnętrznej nazwy
   w Chromium. VP8 na procesorze zostaje przy `detail`.
-- **Cel 60 kl/s w 4K nie jest osiągnięty dla okien 4K.** Koder nadąża, ale samo
-  przechwytywanie oddaje 31–47 kl/s. Liczby i możliwe wyjście: `TODO.md` § 1.
+- **Okna 4K wymagały osobnej zmiany.** Koder nadążał, ale samo przechwytywanie oddawało
+  31–47 kl/s (prawdziwa gra: 37), bo każda klatka szła przez procesor. Teraz zostaje
+  w karcie i okno 4K ma 50–57 kl/s przy połowie procesora. Decyzje:
+  - Awaria procesu graficznego kończy wtedy udostępnianie, a przy zwykłym przechwytywaniu
+    nie. Dostają to więc tylko karty, które już kodowały, a zmiana działa od drugiego
+    uruchomienia, bo funkcję Chromium włącza się tylko przed startem okna.
+  - Każda klatka przechodzi przez `evenFrames`, bo nieparzysty rozmiar okna wywracał całe
+    okno aplikacji. Przycięcie niczego nie kopiuje, a ta droga prostuje też kolory VP8.
+  - Po restarcie sterownika karty udostępnianie kończy się komunikatem. Automatyczne
+    wznowienie było gorsze: zostawiało czasem 1 kl/s aż do zamknięcia aplikacji.
 
 ## Zostaje budującemu
 

@@ -18,7 +18,12 @@ declare global {
    */
   class MediaStreamTrackGenerator extends MediaStreamTrack {
     constructor(init: { kind: 'audio' | 'video' })
-    readonly writable: WritableStream<AudioData>
+    readonly writable: WritableStream<AudioData | VideoFrame>
+  }
+
+  class MediaStreamTrackProcessor {
+    constructor(init: { track: MediaStreamTrack })
+    readonly readable: ReadableStream<VideoFrame>
   }
 
   /** Chromium to ma, a typy DOM w TypeScripcie 5.7 jeszcze nie. */

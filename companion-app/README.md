@@ -113,10 +113,14 @@ Inne skrypty: `npm run build` (typecheck + bundle do `out/`), `npm run typecheck
   `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`.
 - `src/main/cardEncoder.ts` — przed nadawaniem ekranu sprawdza, czy karta graficzna
   naprawdę koduje H.264. Robi to ukryta strona w osobnym procesie, bo koder, który
-  zawisł, zatrzymuje w swoim oknie całe przechwytywanie.
+  zawisł, zatrzymuje w swoim oknie całe przechwytywanie. Wynik pamięta do następnego
+  uruchomienia: od niego zależy, czy przechwycone klatki zostają w karcie.
 - `src/renderer/hooks/useCapture.ts` — `getDisplayMedia`; wybrane źródło podaje proces
   główny. Zmiana źródła, FPS albo dźwięku restartuje stream, stare tracki są zawsze
   zatrzymywane, a zniknięcie źródła kończy udostępnianie z komunikatem.
+- `src/renderer/webrtc/evenFrames.ts` — gdy klatki zostają w karcie, ucina nieparzysty
+  piksel (na takim rozmiarze Chromium wywraca okno aplikacji) i powtarza ostatnią klatkę
+  nieruchomego okna.
 - `src/renderer/signaling/keepConnected.ts` — wchodzi do pokoju i w nim zostaje: po
   nieudanej próbie i po zerwaniu próbuje od nowa. Dlaczego to konieczne, mówi pomiar
   Rendera w [`signaling-server/README.md`](../signaling-server/README.md).
@@ -169,6 +173,9 @@ Ekran koduje **karta graficzna** (H.264). Gdy karta nie umie albo milczy przez 3
 obraz idzie jako VP8 z procesora (`libvpx`), a gdy zawiodła, aplikacja pokazuje powód.
 Kamera zostaje przy VP8. Czym koduje się każdy strumień, mówi kolumna „koder” w tabeli
 pod `Ctrl+Shift+D`. Pomiary i to, co zostało do zrobienia: [`TODO.md`](../TODO.md) § 1.
+
+Od drugiego uruchomienia, na Windows 11 24H2 lub nowszym, klatki zostają w karcie, zamiast
+iść przez procesor. Okno 4K ma wtedy 50–57 fps zamiast 31–40.
 
 Hint `motion` dla karty jest celowy, także przy tekście: z `detail` robiła tak duże klatki,
 że widz oglądał kliknięcia i przewijanie do 2 s później.

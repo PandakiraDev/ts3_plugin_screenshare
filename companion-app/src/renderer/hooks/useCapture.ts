@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CaptureSource, QualitySettings } from '@shared/types'
 import { windowHandleFromSourceId } from '@shared/audio'
 import { createAppAudioTrack, waitForAudioPort } from '../audio/appAudioTrack'
+import { evenFrames } from '../webrtc/evenFrames'
 
 /**
  * Źródło bierzemy w pełnym rozmiarze, a do wybranej rozdzielczości zmniejsza je
@@ -157,13 +158,17 @@ export function useCapture(
           return
         }
         activeStream.current = mediaStream
-        setStream(mediaStream)
+        const track = mediaStream.getVideoTracks()[0]
+        setStream(
+          track && window.companion.fastCapture
+            ? new MediaStream([evenFrames(track), ...mediaStream.getAudioTracks()])
+            : mediaStream
+        )
 
         // Część źródeł (np. okna chronione przed Windows Graphics Capture)
         // rozwiązuje getUserMedia poprawnie, ale ścieżka gaśnie chwilę później.
         // Bez tego podgląd byłby po prostu czarny, bez żadnego komunikatu.
         // Ten sam sygnał złapie zamknięcie udostępnianego okna w trakcie streamu.
-        const track = mediaStream.getVideoTracks()[0]
         if (!track) {
           setError('Źródło nie zwróciło ścieżki wideo.')
           return
@@ -171,8 +176,9 @@ export function useCapture(
         track.addEventListener('ended', () => {
           if (cancelled) return
           setError(
-            'Obraz z tego źródła się urwał. Okno mogło zostać zamknięte ' +
-              'albo jest chronione przed przechwytywaniem.'
+            'Obraz z tego źródła się urwał. Okno mogło zostać zamknięte, ' +
+              'jest chronione przed przechwytywaniem albo zrestartował się ' +
+              'sterownik karty graficznej.'
           )
           setStream(null)
         })
