@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import type { JoinResult, SignalingClient } from '../src/renderer/signaling/SignalingClient'
 import { LobbySession, type LobbyCallbacks } from '../src/renderer/webrtc/session'
 import type { StreamKind, StreamRef } from '../src/shared/types'
@@ -15,6 +15,24 @@ import type { StreamKind, StreamRef } from '../src/shared/types'
  * i tak nie tworzy połączeń; te, które muszą, podstawiają atrapę
  * `FakeConnection` niżej.
  */
+
+/*
+ * Karta graficzna odpowiada na zawołanie testu; prawdziwe pytanie ma własny
+ * plik (`card-encoder.test.ts`). Domyślnie nie ma kodera, jak goły Node.
+ */
+const cardEncodesH264 = vi.hoisted(() => vi.fn<() => Promise<boolean>>())
+vi.mock('../src/renderer/webrtc/cardEncoder', () => ({ cardEncodesH264 }))
+beforeEach(() => {
+  cardEncodesH264.mockReset().mockResolvedValue(false)
+})
+
+/** Dwa wpisy z `RTCRtpSender.getCapabilities('video')` Electrona 45, w tej kolejności. */
+const VP8 = { clockRate: 90000, mimeType: 'video/VP8' }
+const HIGH = {
+  clockRate: 90000,
+  mimeType: 'video/H264',
+  sdpFmtpLine: 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640032'
+}
 
 type Listener = (...args: never[]) => void
 
@@ -176,19 +194,29 @@ test('prośba o powrót od widza nie daje oferty, gdy nic nie nadajemy', async (
  */
 class FakeConnection {
   static readonly all: FakeConnection[] = []
+  /** Powód, dla którego przeglądarka odrzuca kolejność kodeków; `null` = przyjmuje. */
+  static codecRefusal: string | null = null
   closed = false
   connectionState: RTCPeerConnectionState = 'new'
+  signalingState: RTCSignalingState = 'stable'
+  /** Po jednym na ścieżkę. `codecs === null` znaczy: kolejność przeglądarki. */
+  readonly transceivers: FakeTransceiver[] = []
+  /** Opis od drugiej strony w postaci, w jakiej dostała go przeglądarka. */
+  remoteSdp: string | undefined
   private readonly listeners = new Map<string, ((event: unknown) => void)[]>()
 
   constructor() {
     FakeConnection.all.push(this)
   }
 
-  addTrack(): RTCRtpSender {
-    return {
-      getParameters: () => ({ encodings: [{}] }),
-      setParameters: () => Promise.resolve()
-    } as unknown as RTCRtpSender
+  addTrack(track: MediaStreamTrack): RTCRtpSender {
+    const transceiver = new FakeTransceiver(track)
+    this.transceivers.push(transceiver)
+    return transceiver.sender
+  }
+
+  getTransceivers(): FakeTransceiver[] {
+    return this.transceivers
   }
 
   addEventListener(type: string, listener: (event: unknown) => void): void {
@@ -201,6 +229,7 @@ class FakeConnection {
   }
 
   createOffer(): Promise<RTCSessionDescriptionInit> {
+    if (this.closed) return Promise.reject(new DOMException('zamknięte', 'InvalidStateError'))
     return Promise.resolve({ type: 'offer', sdp: 'sdp-atrapa' })
   }
 
@@ -208,7 +237,8 @@ class FakeConnection {
     return Promise.resolve({ type: 'answer', sdp: 'sdp-odpowiedz' })
   }
 
-  setRemoteDescription(): Promise<void> {
+  setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    this.remoteSdp = description.sdp
     return Promise.resolve()
   }
 
@@ -221,6 +251,28 @@ class FakeConnection {
     // Jak w WebRTC 1.0: stan `closed` BEZ zdarzenia `connectionstatechange`.
     // Dlatego po rezygnacji nasłuch milczy i sprzątać musi sama sesja.
     this.connectionState = 'closed'
+    this.signalingState = 'closed'
+  }
+}
+
+/** Jak w Electronie 45: kodeki obrazu na ścieżce dźwięku to wyjątek. */
+class FakeTransceiver {
+  codecs: unknown[] | null = null
+  readonly sender: RTCRtpSender
+
+  constructor(track: MediaStreamTrack) {
+    this.sender = {
+      track,
+      getParameters: () => ({ encodings: [{}] }),
+      setParameters: () => Promise.resolve()
+    } as unknown as RTCRtpSender
+  }
+
+  setCodecPreferences(codecs: unknown[]): void {
+    if (this.sender.track?.kind !== 'video' || FakeConnection.codecRefusal !== null) {
+      throw new DOMException(FakeConnection.codecRefusal ?? 'zły kodek', 'InvalidModificationError')
+    }
+    this.codecs = codecs
   }
 }
 
@@ -232,12 +284,18 @@ function flush(): Promise<void> {
 /** Podstawia atrapę na czas jednego testu i zawsze ją zdejmuje. */
 async function withFakeConnections(body: () => Promise<void>): Promise<void> {
   const previous = globalThis.RTCPeerConnection
+  const previousSender = globalThis.RTCRtpSender
   globalThis.RTCPeerConnection = FakeConnection as unknown as typeof RTCPeerConnection
+  globalThis.RTCRtpSender = {
+    getCapabilities: () => ({ codecs: [VP8, HIGH], headerExtensions: [] })
+  } as unknown as typeof RTCRtpSender
   FakeConnection.all.length = 0
+  FakeConnection.codecRefusal = null
   try {
     await body()
   } finally {
     globalThis.RTCPeerConnection = previous
+    globalThis.RTCRtpSender = previousSender
   }
 }
 
@@ -623,4 +681,131 @@ test('zakończona transmisja znika od razu, bez czekania na serwer', () =>
     void session.stopStream('screen')
 
     expect(streamers.at(-1)).not.toContainEqual({ peerId: 'ja', kind: 'screen' })
+  }))
+
+// --- ekran przez kartę graficzną -------------------------------------------
+
+/** Kodeki, o które sesja poprosiła na każdej ścieżce jedynego połączenia. */
+function requestedCodecs(): (unknown[] | null)[] {
+  return onlyConnection().transceivers.map((transceiver) => transceiver.codecs)
+}
+
+/** Rodzaje wysłanych wiadomości, w kolejności. */
+function sentKinds(sent: Harness['sent']): unknown[] {
+  return sent.map((message) => message.payload['kind'])
+}
+
+test('gdy karta koduje, ekran prosi o H.264 High — na ścieżce obrazu, nie dźwięku', () =>
+  withFakeConnections(async () => {
+    cardEncodesH264.mockResolvedValue(true)
+    const { session, sent } = harness()
+    const tracks = [{ kind: 'audio' }, { kind: 'video', contentHint: '' }]
+    await session.startStream(
+      {
+        getTracks: () => tracks,
+        getVideoTracks: () => tracks.filter((track) => track.kind === 'video')
+      } as unknown as MediaStream,
+      'screen'
+    )
+    await flush()
+    expect(requestedCodecs()).toEqual([null, [HIGH, VP8]])
+    expect(sentKinds(sent)).toEqual(['offer'])
+  }))
+
+test('bez kodera w karcie ekran idzie jak dotąd', () =>
+  withFakeConnections(async () => {
+    const errors: string[] = []
+    const { session, sent } = harness({ onError: (message) => errors.push(message) })
+    await session.startStream(localVideoStream(), 'screen')
+    await flush()
+    expect(requestedCodecs()).toEqual([null])
+    expect(sentKinds(sent)).toEqual(['offer'])
+    // Brak kodera to zwykły komputer, a nie awaria do zgłaszania.
+    expect(errors).toEqual([])
+  }))
+
+test('kamera zostaje przy kodeku przeglądarki, nawet gdy karta koduje', () =>
+  withFakeConnections(async () => {
+    cardEncodesH264.mockResolvedValue(true)
+    const { session, sent } = harness()
+    await session.startStream(localVideoStream(), 'camera')
+    await flush()
+    expect(requestedCodecs()).toEqual([null])
+    expect(sentKinds(sent)).toEqual(['offer'])
+  }))
+
+test('zawodna karta daje komunikat z powodem, a widz i tak dostaje obraz', () =>
+  withFakeConnections(async () => {
+    cardEncodesH264.mockRejectedValue(new Error('brak odpowiedzi przez 3 s'))
+    const errors: string[] = []
+    const { session, sent } = harness({ onError: (message) => errors.push(message) })
+    await session.startStream(localVideoStream(), 'screen')
+    await flush()
+    expect(errors).toEqual([expect.stringContaining('brak odpowiedzi przez 3 s')])
+    expect(requestedCodecs()).toEqual([null])
+    expect(sentKinds(sent)).toEqual(['offer'])
+  }))
+
+test('odrzucona kolejność kodeków nie ginie po cichu i nie blokuje obrazu', () =>
+  withFakeConnections(async () => {
+    // Dokładnie ten wyjątek dawał Electron 33, a połknięty udawał działanie.
+    FakeConnection.codecRefusal = 'invalid codec with name "H264"'
+    cardEncodesH264.mockResolvedValue(true)
+    const errors: string[] = []
+    const { session, sent } = harness({ onError: (message) => errors.push(message) })
+    await session.startStream(localVideoStream(), 'screen')
+    await flush()
+    expect(errors).toEqual([expect.stringContaining('invalid codec with name "H264"')])
+    expect(sentKinds(sent)).toEqual(['offer'])
+  }))
+
+test('rezygnacja w trakcie sprawdzania karty nie daje oferty ani komunikatu', () =>
+  withFakeConnections(async () => {
+    // Karta zawodzi już po wyjściu widza: „obraz koduje procesor" byłoby
+    // nieprawdą, bo nikomu nic nie wysyłamy.
+    let fail: (reason: Error) => void = () => {}
+    cardEncodesH264.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)))
+    const errors: string[] = []
+    const { session, sent, fire } = harness({ onError: (message) => errors.push(message) })
+    await session.startStream(localVideoStream(), 'screen')
+    await flush()
+
+    fire('signal', 'michal', { kind: 'unsubscribe', streamKind: 'screen' })
+    fail(new Error('brak odpowiedzi przez 3 s'))
+    await flush()
+    expect(onlyConnection().closed).toBe(true)
+    expect(sent).toEqual([])
+    expect(errors).toEqual([])
+  }))
+
+test('rezygnacja i szybki powrót w trakcie sprawdzania dają jedną ofertę', () =>
+  withFakeConnections(async () => {
+    let answer: (encodes: boolean) => void = () => {}
+    cardEncodesH264.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const { session, sent, fire } = harness()
+    await session.startStream(localVideoStream(), 'screen')
+    fire('signal', 'michal', { kind: 'unsubscribe', streamKind: 'screen' })
+    fire('signal', 'michal', { kind: 'subscribe', streamKind: 'screen' })
+    answer(true)
+    await flush()
+    // Dwa połączenia, ale tylko drugie żyje i tylko ono może wysłać ofertę.
+    expect(FakeConnection.all.map((connection) => connection.closed)).toEqual([true, false])
+    expect(sentKinds(sent)).toEqual(['offer'])
+  }))
+
+test('odpowiedź widza każe H.264 zacząć od 2 Mb/s', () =>
+  withFakeConnections(async () => {
+    const { session, fire } = harness()
+    await session.startStream(localVideoStream(), 'screen')
+    await flush()
+    fire('signal', 'michal', {
+      kind: 'answer',
+      sdp: 'a=rtpmap:118 H264/90000\r\na=fmtp:118 profile-level-id=64001f\r\n',
+      owner: 'ja',
+      stream: 'screen'
+    })
+    await flush()
+    expect(onlyConnection().remoteSdp).toBe(
+      'a=rtpmap:118 H264/90000\r\na=fmtp:118 profile-level-id=64001f;x-google-start-bitrate=2000\r\n'
+    )
   }))
