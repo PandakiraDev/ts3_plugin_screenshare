@@ -557,7 +557,7 @@ export class LobbySession {
     } catch (err: unknown) {
       if (connection.signalingState === 'closed') return
       this.callbacks.onError(
-        `Obraz koduje procesor, bo karta graficzna zawiodła: ${
+        `Obraz idzie, ale koduje go procesor, bo karta graficzna zawiodła: ${
           err instanceof Error ? err.message : String(err)
         }`
       )

@@ -635,6 +635,12 @@ export function LobbyView({ options, version, update }: LobbyViewProps): JSX.Ele
 
       <UpdateNotice update={update} />
       <ConnectionNotice problem={connectionProblem} />
+      {/* Po rozłączeniu to pole niesie nieudane próby połączenia, a o nich mówi pasek wyżej. */}
+      {sharingScreen && !lobby.state.signalingClosed && lobby.state.error && (
+        <div className="app__connection" role="status">
+          {lobby.state.error}
+        </div>
+      )}
 
       {/* Kamera potrafi nie wstać (zajęta przez Discorda, brak zgody), a źródło
           urwać się w trakcie. Bez tych pasków jedynym śladem byłaby konsola. */}
