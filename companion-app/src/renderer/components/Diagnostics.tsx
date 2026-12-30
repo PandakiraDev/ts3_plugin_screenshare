@@ -107,7 +107,8 @@ function StreamsSection({ shown, previous }: StreamsSectionProps): JSX.Element {
   if (trusted && shown.streams.length === 0) {
     return (
       <p className="diag__notice">
-        Renderer się odzywa, ale w tej chwili nie ma aktywnych strumieni.
+        Nie ma teraz żadnego strumienia. Każdy widz ma tu osobny wiersz, więc gdy udostępniasz,
+        a nikt nie ogląda, nic nie jest kodowane i nie ma czego pokazać.
       </p>
     )
   }
